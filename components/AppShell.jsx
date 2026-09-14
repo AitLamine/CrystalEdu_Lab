@@ -2170,18 +2170,46 @@ export default function AppShell() {
       return;
     }
 
+    const axis = selectedAxis || 'c';
+    const heightIndex = axis === 'b' ? 1 : axis === 'a' ? 0 : 2;
+    const isAbove = isNonNegativeSide(currentPos[heightIndex]);
+
     const newAtom = {
       x: currentPos[0],
       y: currentPos[1],
       z: currentPos[2],
-      isAbovePlane: isNonNegativeSide(selectedAxis === 'b' ? currentPos[1] : selectedAxis === 'a' ? currentPos[0] : currentPos[2]),
+      isAbovePlane: isAbove,
       stepIndex: savedAtoms.length + 1
     };
-    setSavedAtoms(prev => [...prev, newAtom]);
-    console.log('[SAVE] savedAtoms:', JSON.stringify(savedAtoms));
-    console.log('[SAVE] calling drawStereographicProjection...');
-    // Note: drawStereographicProjection is in SymmetryControls, but since it's a child, we can't call it directly.
-    // Instead, trigger a re-render by updating state, but for debug, we'll add inside the function.
+    const atomsToAdd = [newAtom];
+
+    // 6̄ (bar-6): each of its 3 stereographic positions is inherently a
+    // combined above+below pair — the same (x,y) projects to a point above
+    // AND a point below the plane (see the ⊗ combined-symbol fix in
+    // SymmetryControls.jsx for the full geometric reasoning). Saving one
+    // member of the pair should also save the other automatically, rather
+    // than leaving the display with only a lone × or ○ until the user
+    // manually adds the second point themselves.
+    if (selectedOperation === '6̄') {
+      const mirrored = [currentPos[0], currentPos[1], currentPos[2]];
+      mirrored[heightIndex] = -mirrored[heightIndex];
+      const pairAlreadySaved = savedAtoms.some(atom => {
+        return Math.abs(atom.x - mirrored[0]) < 1e-6 &&
+               Math.abs(atom.y - mirrored[1]) < 1e-6 &&
+               Math.abs(atom.z - mirrored[2]) < 1e-6;
+      });
+      if (!pairAlreadySaved) {
+        atomsToAdd.push({
+          x: mirrored[0],
+          y: mirrored[1],
+          z: mirrored[2],
+          isAbovePlane: !isAbove,
+          stepIndex: savedAtoms.length + 2
+        });
+      }
+    }
+
+    setSavedAtoms(prev => [...prev, ...atomsToAdd]);
   }
 
   function discardPreview() {
@@ -2252,7 +2280,13 @@ export default function AppShell() {
     // second one lands on the opposite cap via the app's own
     // isNonNegativeSide(-0)=false rule, making the mirror visible even in
     // this edge case.
-    if (operationKey === '2̄//Oz') return points;
+    // 6̄ needs the same exemption: its default starting point sits exactly
+    // on the equatorial plane (z=0), so each of its 3 above/below pairs
+    // also differs only by the sign of zero (0 * -1 === -0 in JS) — without
+    // this, the dedup below silently drops one of every pair, which is
+    // exactly what produced the "2 crosses + 1 circle" bug reported for
+    // this operation.
+    if (operationKey === '2̄//Oz' || operationKey === '6̄') return points;
 
     // Remove duplicates
     return points.filter((point, index, arr) => {
@@ -2267,18 +2301,22 @@ export default function AppShell() {
   function filterTopBottomOrbit(points, axis) {
     if (!Array.isArray(points) || points.length === 0) return [];
     const index = axis === 'a' ? 0 : axis === 'b' ? 1 : 2;
-    let top = null;
-    let bottom = null;
+    // Keep every point, just partitioned into top/bottom — this used to
+    // stop at the *first* top and *first* bottom point found, which only
+    // ever looked correct for operations with exactly one pair (a plain
+    // mirror, a 2-fold rotation). For a compound operation like 6̄, whose
+    // orbit contains 3 distinct top/bottom pairs at different azimuths,
+    // that early-exit silently discarded 4 of the 6 points. Any true
+    // exact-duplicate removal already happened upstream in
+    // generateOrbitPoints, so there's no dedup work left to do here.
+    const top = [];
+    const bottom = [];
     for (const point of points) {
       if (!point || point.length < 3) continue;
-      if (isNonNegativeSide(point[index]) && top === null) top = point;
-      if (!isNonNegativeSide(point[index]) && bottom === null) bottom = point;
-      if (top && bottom) break;
+      if (isNonNegativeSide(point[index])) top.push(point);
+      else bottom.push(point);
     }
-    const output = [];
-    if (top) output.push(top);
-    if (bottom) output.push(bottom);
-    return output;
+    return [...top, ...bottom];
   }
 
   function projectPointForAxis(point, axis) {

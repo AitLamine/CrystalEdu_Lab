@@ -408,11 +408,6 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       ctx.fillText(symbol, centerX, centerY);
     }
 
-    // Always project onto the a–b (xy) plane, with c pointing toward the
-    // viewer — the stereographic circle should always represent that same
-    // fixed plane, regardless of which operation/axis is currently selected.
-    const cylinderAxis = 'c';
-
     // Pull marker positions in a bit from the true projected radius so a
     // point lying exactly in the equatorial plane (height=0) doesn't render
     // right on top of the circle's border stroke.
@@ -422,9 +417,15 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       const [x, y, z] = Array.isArray(point) ? point : [point.x, point.y, point.z];
       if (isNaN(x) || isNaN(y) || isNaN(z)) return null;
 
-      // Horizontal screen axis = b (y), vertical screen axis = a (x), with a
-      // pointing down the screen — this keeps (a,b,c) a right-handed set
-      // given b = right and c = toward the viewer (b × c = a).
+      // This 2D stereographic circle always represents the fixed a–b (xy)
+      // plane with c perpendicular to it (pointing toward the viewer) —
+      // deliberately NOT re-oriented to whichever axis is currently
+      // selected for the symmetry operation itself. That axis selection
+      // only affects the 3D view; the 2D projection's plane stays fixed
+      // regardless. Horizontal screen axis = b (y), vertical screen axis =
+      // a (x), with a pointing down the screen — this keeps (a,b,c) a
+      // right-handed set given b = right and c = toward the viewer
+      // (b × c = a).
       const planeX = y, planeY = -x, height = z;
 
       const r_plane = Math.sqrt(planeX * planeX + planeY * planeY);
@@ -476,18 +477,57 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       }
     };
 
+    // Combined symbol (⊗): a circle with a cross through it, used when a
+    // point above the plane and a point below the plane project to the
+    // same (px,py) — this happens whenever an orbit contains both (x,y,z)
+    // and (x,y,-z) for the same x,y, since the stereographic formula gives
+    // both the exact same projected radius (verified: projRadius depends
+    // on r_total+|height|, which is identical for a point and its z-negated
+    // counterpart). Drawing × and ○ separately on top of each other there
+    // would just double-stroke one shape on top of the other; this draws
+    // the standard single combined glyph instead.
+    const drawCombined = (px, py, color = '#ff0000', lineWidth = 4, fill = null) => {
+      drawCircle(px, py, markerCircleSize, color, lineWidth, fill);
+      drawCross(px, py, markerCrossSize, color, lineWidth);
+    };
+
     const drawAtomPoint = (projection) => {
       if (!projection) return;
       if (projection.isAbove) drawCross(projection.px, projection.py, markerCrossSize, '#ff0000', markerLineWidth);
       else drawCircle(projection.px, projection.py, markerCircleSize, '#ff0000', markerLineWidth);
     };
 
-    if (savedAtoms && Array.isArray(savedAtoms) && savedAtoms.length > 0) {
-      savedAtoms.forEach(atom => {
-        const proj = projectPoint(atom);
-        drawAtomPoint(proj);
+    // Groups a set of projected orbit points by 2D coincidence (same
+    // (px,py) within a small pixel tolerance) and draws one marker per
+    // group: ⊗ if the group contains both an "above" and a "below" point
+    // (they sit at the same azimuth on opposite sides of the plane), × if
+    // only above, ○ if only below. This is the general rule — it isn't
+    // specific to any one operation, so it automatically produces the
+    // right symbol count/type for every improper operation's orbit (6̄'s
+    // 6 raw points collapsing to 3 combined ⊗ markers is just one instance
+    // of this general behavior, not a special case).
+    const PROJECTION_COINCIDENCE_TOL = 1.0; // px
+    const drawGroupedOrbitPoints = (projections) => {
+      const groups = [];
+      projections.forEach((proj) => {
+        if (!proj) return;
+        const group = groups.find(
+          (g) => Math.abs(g.px - proj.px) < PROJECTION_COINCIDENCE_TOL &&
+                 Math.abs(g.py - proj.py) < PROJECTION_COINCIDENCE_TOL
+        );
+        if (group) {
+          if (proj.isAbove) group.hasAbove = true;
+          else group.hasBelow = true;
+        } else {
+          groups.push({ px: proj.px, py: proj.py, hasAbove: proj.isAbove, hasBelow: !proj.isAbove });
+        }
       });
-    }
+      groups.forEach((g) => {
+        if (g.hasAbove && g.hasBelow) drawCombined(g.px, g.py, '#ff0000', markerLineWidth);
+        else if (g.hasAbove) drawCross(g.px, g.py, markerCrossSize, '#ff0000', markerLineWidth);
+        else drawCircle(g.px, g.py, markerCircleSize, '#ff0000', markerLineWidth);
+      });
+    };
 
     // While Rotate/Inversion is animating, effectivePoint is deliberately
     // still the OLD (pre-animation) position — only previewAtom moves. Skip
@@ -554,10 +594,10 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       });
     });
 
-    uniqueSavedAtoms.forEach(atom => {
-      const proj = projectPoint(atom);
-      drawAtomPoint(proj);
-    });
+    // Grouped (not plain drawAtomPoint) so a saved above/below pair that
+    // lands at the same projected angle — e.g. a 6̄ pair — renders as one
+    // combined ⊗ instead of two separately-drawn overlapping × and ○.
+    drawGroupedOrbitPoints(uniqueSavedAtoms.map(projectPoint));
 
     // Direct mode only: show the full computed orbit for the selected
     // operation. Step-by-Step already draws effectivePoint/previewAtom
@@ -565,10 +605,7 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
     // re-plot the same (stale, pre-animation) point a second time.
     if (!stepMode && op && effectivePoint) {
       const previewPoints = generateOrbitPoints(effectivePoint, op, selectedOperation);
-      previewPoints.forEach(point => {
-        const proj = projectPoint(point);
-        drawAtomPoint(proj);
-      });
+      drawGroupedOrbitPoints(previewPoints.map(projectPoint));
     }
   }, [selectedOperation, startPoint, savedAtoms, previewAtom, projectionZoom, effectivePoint, stepMode]);
 
@@ -611,9 +648,13 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       points.push(currentPoint);
     }
 
-    // 2̄//Oz is explicitly exempted from dedup — see the matching note in
-    // AppShell.jsx's generateOrbitPoints for why.
-    if (operationKey === '2̄//Oz') return points;
+    // 2̄//Oz and 6̄ are explicitly exempted from dedup — see the matching
+    // note in AppShell.jsx's generateOrbitPoints for why. 6̄'s default
+    // starting point sits exactly on the equatorial plane (z=0), where its
+    // above/below pair at each of the 3 angles differ only by the sign of
+    // zero (JS: 0 * -1 === -0) — Math.abs() below would otherwise treat
+    // +0 and -0 as the same point and silently drop one of every pair.
+    if (operationKey === '2̄//Oz' || operationKey === '6̄') return points;
 
     // Remove duplicates
     return points.filter((point, index, arr) => {
