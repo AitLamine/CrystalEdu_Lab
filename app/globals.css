@@ -516,7 +516,7 @@ select:focus { outline: none; border-color: var(--accent); }
 .footer-dev { font-size: 0.7rem; color: var(--dim); font-family: 'Share Tech Mono', monospace; letter-spacing: 0.5px; }
 .footer-dev strong { color: var(--accent2); font-weight: 600; }
 .footer-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--border); flex-shrink: 0; }
-.footer-version { font-size: 0.65rem; color: var(--border); font-family: 'Share Tech Mono', monospace; }
+.footer-version { font-size: 0.65rem; color: var(--dim); font-family: 'Share Tech Mono', monospace; }
 /* The icon and Feedback button are grouped so they always stay on the
    same row together, right at the edge of the bar — regardless of
    whether .footer-left has wrapped to one or two lines. */

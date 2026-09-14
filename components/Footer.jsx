@@ -5,7 +5,7 @@ export default function Footer({ onFeedback, t }) {
       <div className="footer-left">
         <span className="footer-dev">{t('footerDevBy')} <strong>Lahcen Ait Lamine</strong></span>
         <span className="footer-dot" />
-        <span className="footer-version">CrystalEdu Lab · 2026</span>
+        <span className="footer-version">CrystalEdu Lab · © 2026</span>
       </div>
       <div className="footer-right">
         <a
