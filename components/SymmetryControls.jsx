@@ -36,7 +36,6 @@ export default function SymmetryControls({
   onApplyOperation,
   onReset,
   onUndo,
-  onBack,
   operationsLog,
   stepMode,
   onStepModeToggle,
@@ -253,18 +252,10 @@ export default function SymmetryControls({
 
       {stepMode && (
         <>
-          {/* Operation Buttons (Reset, Undo, Back, Save) */}
+          {/* Operation Buttons (Reset, Undo, Save) */}
           <div className="ops-row" style={{marginBottom:6, flexWrap:'wrap', gap: 6}}>
             <button className="mode-btn" onClick={onReset} style={{fontSize:'11px'}}>{t('symReset')}</button>
             <button className="mode-btn" onClick={onUndo} style={{fontSize:'11px'}} disabled={operationsLog.length === 0}>{t('symUndo')}</button>
-            <button
-              className="mode-btn"
-              onClick={onBack}
-              style={{fontSize:'11px', opacity: savedAtoms?.length > 0 ? 1 : 0.4, cursor: savedAtoms?.length > 0 ? 'pointer' : 'not-allowed'}}
-              disabled={!savedAtoms || savedAtoms.length === 0}
-            >
-              {t('btnBack')}
-            </button>
             <button
               className="mode-btn"
               onClick={onSavePosition}

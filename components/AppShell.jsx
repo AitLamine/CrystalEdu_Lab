@@ -1821,26 +1821,33 @@ export default function AppShell() {
   }
 
   function handleSymmetryUndo() {
-    if (operationsLog.length > 0) {
-      setOperationsLog(prev => prev.slice(0, -1));
-    }
-  }
+    if (operationsLog.length === 0) return;
 
-  function handleSymmetryBack() {
-    if (savedAtoms.length > 0) {
-      const newSavedAtoms = savedAtoms.slice(0, -1);
-      setSavedAtoms(newSavedAtoms);
-      const newBasePoint = newSavedAtoms.length > 0
-        ? newSavedAtoms[newSavedAtoms.length - 1]
-        : symmetryPoint;
-      setCurrentBasePoint(newBasePoint);
-      setPreviewAtom(null);
-      setShowConfirmBar(false);
-      // Once every saved checkpoint has been undone, also clear the arc
-      // trail so returning to the true starting point shows a clean single
-      // ball rather than leftover motion arcs from steps that no longer
-      // have a saved position to anchor to.
-      if (newSavedAtoms.length === 0) setMotionIndicators([]);
+    // Cancel any in-flight rotation/inversion animation so it can't finish
+    // afterward and clobber the restored state with its own endpoint.
+    symmetryAnimTokenRef.current++;
+
+    const lastEntry = operationsLog[operationsLog.length - 1];
+    setOperationsLog(prev => prev.slice(0, -1));
+    setPreviewAtom(null);
+    setShowConfirmBar(false);
+
+    if (lastEntry.type === 'save') {
+      // Save Position doesn't move the point or add a motion arc — it just
+      // turns the current position green. Undoing it only needs to pop the
+      // saved (green) atom(s) it added back off, leaving currentBasePoint
+      // and motionIndicators untouched.
+      const count = lastEntry.count || 1;
+      setSavedAtoms(prev => prev.slice(0, Math.max(0, prev.length - count)));
+    } else {
+      // Rotation/inversion: the last motion indicator's `from` is the exact
+      // pre-operation point — restore currentBasePoint to it and drop the
+      // arc so the 3D view stays in sync with the reversed state.
+      const lastIndicator = motionIndicators[motionIndicators.length - 1];
+      setMotionIndicators(prev => prev.slice(0, -1));
+      if (lastIndicator) {
+        setCurrentBasePoint([...lastIndicator.from]);
+      }
     }
   }
 
@@ -2047,6 +2054,7 @@ export default function AppShell() {
           setPreviewAtom(null);
           // Animation complete - add to operations log
           setOperationsLog(prev => [...prev, {
+            type: 'transform',
             step: savedAtoms.length + motionIndicators.length + 1,
             from: `(${previousPoint[0].toFixed(2)}, ${previousPoint[1].toFixed(2)}, ${previousPoint[2].toFixed(2)})`,
             to: `(${newPoint[0].toFixed(2)}, ${newPoint[1].toFixed(2)}, ${newPoint[2].toFixed(2)})`,
@@ -2141,6 +2149,7 @@ export default function AppShell() {
 
           // Animation complete - add to operations log
           setOperationsLog(prev => [...prev, {
+            type: 'transform',
             step: savedAtoms.length + motionIndicators.length + 1,
             operation: 'Inversion',
             from: `(${previousPoint[0].toFixed(2)}, ${previousPoint[1].toFixed(2)}, ${previousPoint[2].toFixed(2)})`,
@@ -2210,6 +2219,11 @@ export default function AppShell() {
     }
 
     setSavedAtoms(prev => [...prev, ...atomsToAdd]);
+    // Track this as an undoable step too — Undo needs to know a Save
+    // Position click happened so it can pop the saved (green) atom(s) back
+    // off instead of leaving them stranded when the preceding rotation/
+    // inversion gets undone.
+    setOperationsLog(prev => [...prev, { type: 'save', count: atomsToAdd.length }]);
   }
 
   function discardPreview() {
@@ -2695,7 +2709,6 @@ export default function AppShell() {
               onApplyOperation={applySymmetryOperation}
               onReset={handleSymmetryReset}
               onUndo={handleSymmetryUndo}
-              onBack={handleSymmetryBack}
               operationsLog={operationsLog}
               stepMode={stepMode}
               onStepModeToggle={handleStepModeToggle}
@@ -2980,7 +2993,6 @@ export default function AppShell() {
             onApplyOperation={applySymmetryOperation}
             onReset={handleSymmetryReset}
             onUndo={handleSymmetryUndo}
-            onBack={handleSymmetryBack}
             operationsLog={operationsLog}
             stepMode={stepMode}
             onStepModeToggle={handleStepModeToggle}

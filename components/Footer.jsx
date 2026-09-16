@@ -3,7 +3,19 @@ export default function Footer({ onFeedback, t }) {
   return (
     <footer className="app-footer">
       <div className="footer-left">
-        <span className="footer-dev">{t('footerDevBy')} <strong>Lahcen Ait Lamine</strong></span>
+        <span className="footer-dev">
+          {t('footerDevBy')}{' '}
+          <a
+            className="footer-dev-link"
+            href="https://lahcenaitlamine.vercel.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Visit Lahcen Ait Lamine's website"
+          >
+            <strong>Lahcen Ait Lamine</strong>
+            <span className="footer-dev-link-icon" aria-hidden="true">↗</span>
+          </a>
+        </span>
         <span className="footer-dot" />
         <span className="footer-version">CrystalEdu Lab · © 2026</span>
       </div>
