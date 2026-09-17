@@ -19,6 +19,12 @@ import SymmetryControls, { StereographicProjection } from '@/components/Symmetry
 const CS = 4.0;
 const SF = CS / 4.0;
 const SF_METAL = CS * 0.5;
+// Upper bound on custom supercell repeat counts per axis (Structure/Miller
+// tabs) — large values create one mesh per atom per cell with no
+// instancing, so raising this trades a smoother "unlimited" feel for a
+// real risk of freezing the tab/crashing on weaker devices.
+// Keep this in sync with the maxReps default in CellRepeatControl.jsx.
+const MAX_CELL_REPS = 5;
 
 // Default symmetry starting point: -60° from the y-axis, radius 0.25,
 // z = 0 — i.e. [x, y, z] = [r·sin(-60°), r·cos(-60°), 0], derived rather
@@ -189,7 +195,11 @@ export default function AppShell() {
 
   // ── Structure controls ──
     const [structKey, setStructKey]         = useState('sc'); // Initialize structure key state
-  const [cellSize, setCellSizeState]      = useState(1);
+  // Per-axis supercell repeat counts (a/x, b/y, c/z) — shared between the
+  // Structure and Miller tabs, same as before this became an object instead
+  // of a single N applied to all three axes.
+  const [cellSize, setCellSizeState]      = useState({ x: 1, y: 1, z: 1 });
+  const [cellSizeMode, setCellSizeMode]   = useState('preset'); // 'preset' | 'custom'
   const [showBonds, setShowBonds]         = useState(true);
   const [renderMode, setRenderMode]       = useState('bs');
 
@@ -197,6 +207,7 @@ export default function AppShell() {
   const [millerSub, setMillerSub]         = useState('dir');
   const [millerCells, setMillerCells]     = useState(1);
   const [millerOrigin, setMillerOrigin]   = useState([0,0,0]);
+  const [millerOriginMode, setMillerOriginMode] = useState('preset'); // 'preset' | 'custom' (fractional)
   const [millerU, setMillerU]             = useState(1);
   const [millerV, setMillerV]             = useState(0);
   const [millerW, setMillerW]             = useState(0);
@@ -1175,27 +1186,30 @@ export default function AppShell() {
     const sg = sceneGroupRef.current;
     if (!sg) return;
 
-    setDefaultOrbit(1.05, 0.55, cSize===1 ? 14 : cSize===2 ? 26 : 38);
+    const { x: Nx, y: Ny, z: Nz } = cSize;
+    const maxN = Math.max(Nx, Ny, Nz);
+    setDefaultOrbit(1.05, 0.55, 14 + (maxN-1)*12);
     applyOrbit();
 
     const effectiveMode = sMode;
     const atomList = s.atoms;
     const sfRadii = effectiveMode === 'cpk' ? computeSFRadii(atomList, s, key) : null;
 
-    const N = cSize;
-    const reps = Array.from({length: N}, (_,i) => i);
-    const offset = (N-1) / 2;
+    const repsX = Array.from({length: Nx}, (_,i) => i);
+    const repsY = Array.from({length: Ny}, (_,i) => i);
+    const repsZ = Array.from({length: Nz}, (_,i) => i);
+    const offsetX = (Nx-1) / 2, offsetY = (Ny-1) / 2, offsetZ = (Nz-1) / 2;
 
-    reps.forEach(ix => reps.forEach(iy => reps.forEach(iz => {
+    repsX.forEach(ix => repsY.forEach(iy => repsZ.forEach(iz => {
       let ox, oy, oz;
       if (s.lv) {
         const [a1,a2,a3] = s.lv;
-        ox = (ix-offset)*a1[0]+(iy-offset)*a2[0]+(iz-offset)*a3[0];
-        oy = (ix-offset)*a1[1]+(iy-offset)*a2[1]+(iz-offset)*a3[1];
-        oz = (ix-offset)*a1[2]+(iy-offset)*a2[2]+(iz-offset)*a3[2];
+        ox = (ix-offsetX)*a1[0]+(iy-offsetY)*a2[0]+(iz-offsetZ)*a3[0];
+        oy = (ix-offsetX)*a1[1]+(iy-offsetY)*a2[1]+(iz-offsetZ)*a3[1];
+        oz = (ix-offsetX)*a1[2]+(iy-offsetY)*a2[2]+(iz-offsetZ)*a3[2];
       } else {
         const ax=s.ax||1, ay=s.ay||1, az=s.az||1;
-        ox=(ix-offset)*CS*ax; oy=(iy-offset)*CS*ay; oz=(iz-offset)*CS*az;
+        ox=(ix-offsetX)*CS*ax; oy=(iy-offsetY)*CS*ay; oz=(iz-offsetZ)*CS*az;
       }
 
       makeLatticeWireframe(s, ox, oy, oz, sg);
@@ -1229,32 +1243,35 @@ export default function AppShell() {
       lv3=new THREE.Vector3(0,0,CS*az2);
     }
 
+    // originCorner is the corner of the single replicated cell sitting at
+    // world (0,0,0) — since cells are duplicated symmetrically around the
+    // center (offset = (N-1)/2 on each axis), that centered cell is always
+    // one real cell of the supercell block, whatever N is (odd or even).
     const originCorner = new THREE.Vector3(0,0,0)
       .sub(lv1.clone().multiplyScalar(0.5))
       .sub(lv2.clone().multiplyScalar(0.5))
       .sub(lv3.clone().multiplyScalar(0.5));
-    const scOriginCorner = originCorner.clone()
-      .add(lv1.clone().multiplyScalar(-(N-1)/2))
-      .add(lv2.clone().multiplyScalar(-(N-1)/2))
-      .add(lv3.clone().multiplyScalar(-(N-1)/2));
-    const axScale = Math.max(1.0, N * 0.6);
 
+    // The a/b/c arrows always depict the true Bravais lattice vectors of
+    // ONE unit cell — fixed length regardless of the supercell repeat
+    // count, since the extra repeated cells are just a display
+    // duplication, not additional lattice vectors.
     [
       { vec: lv1, col: 0xff3333 },
       { vec: lv2, col: 0x33dd33 },
       { vec: lv3, col: 0x3399ff },
     ].forEach(({ vec, col }) => {
       const dir = vec.clone().normalize();
-      const len = vec.length() * axScale;
-      sg.add(tag(new THREE.ArrowHelper(dir, scOriginCorner, len, col,
+      const len = vec.length();
+      sg.add(tag(new THREE.ArrowHelper(dir, originCorner, len, col,
         Math.min(len*0.18, CS*0.22), Math.min(len*0.08, CS*0.10))));
     });
 
     const labelPadding = 0.15 * CS;
     axisLabelPts.current = {
-      X: scOriginCorner.clone().add(lv1.clone().normalize().multiplyScalar(lv1.length()*axScale + labelPadding)),
-      Y: scOriginCorner.clone().add(lv2.clone().normalize().multiplyScalar(lv2.length()*axScale + labelPadding)),
-      Z: scOriginCorner.clone().add(lv3.clone().normalize().multiplyScalar(lv3.length()*axScale + labelPadding)),
+      X: originCorner.clone().add(lv1.clone().normalize().multiplyScalar(lv1.length() + labelPadding)),
+      Y: originCorner.clone().add(lv2.clone().normalize().multiplyScalar(lv2.length() + labelPadding)),
+      Z: originCorner.clone().add(lv3.clone().normalize().multiplyScalar(lv3.length() + labelPadding)),
     };
 
     alignGroupToY(lv3);
@@ -1521,15 +1538,18 @@ export default function AppShell() {
   }, [currentTab, tabSwitchKey, structKey, cellSize, showBonds, renderMode, lang]);
 
   // ── Miller scene ───────────────────────────────────────────────────────────
-  function buildMillerScene(N, origin) {
+  function buildMillerScene(cSize, origin) {
     const sg = sceneGroupRef.current;
     const unit = CS;
+    const { x: Nx, y: Ny, z: Nz } = cSize;
 
     function nodePos(x,y,z) {
       return new THREE.Vector3((x-origin[0])*unit,(y-origin[1])*unit,(z-origin[2])*unit);
     }
-    for (let x=0; x<=N; x++) for (let y=0; y<=N; y++) for (let z=0; z<=N; z++) {
+    let originOnLatticeNode = false;
+    for (let x=0; x<=Nx; x++) for (let y=0; y<=Ny; y++) for (let z=0; z<=Nz; z++) {
       const isOrigin = (x===origin[0]&&y===origin[1]&&z===origin[2]);
+      if (isOrigin) originOnLatticeNode = true;
       const m = tag(new THREE.Mesh(
         new THREE.SphereGeometry(isOrigin?0.26:0.14,16,12),
         new THREE.MeshPhongMaterial({
@@ -1541,9 +1561,21 @@ export default function AppShell() {
       m.position.copy(nodePos(x,y,z));
       sg.add(m);
     }
+    // A custom fractional origin (e.g. 0.5, 0.5, 0 for a face-centred atom)
+    // won't coincide with any integer lattice node above, so nothing would
+    // otherwise mark where the direction/plane actually starts — add an
+    // explicit marker at that exact point.
+    if (!originOnLatticeNode) {
+      const m = tag(new THREE.Mesh(
+        new THREE.SphereGeometry(0.26,16,12),
+        new THREE.MeshPhongMaterial({ color:0x00d4ff, emissive:new THREE.Color(0x00d4ff).multiplyScalar(0.5), shininess:100 })
+      ));
+      m.position.copy(nodePos(origin[0], origin[1], origin[2]));
+      sg.add(m);
+    }
 
     const wireMat=new THREE.LineBasicMaterial({color:0x223366,opacity:0.6,transparent:true});
-    for (let ix=0;ix<N;ix++) for (let iy=0;iy<N;iy++) for (let iz=0;iz<N;iz++) {
+    for (let ix=0;ix<Nx;ix++) for (let iy=0;iy<Ny;iy++) for (let iz=0;iz<Nz;iz++) {
       const wire=tag(new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(unit,unit,unit)),wireMat
       ));
@@ -1551,22 +1583,24 @@ export default function AppShell() {
       sg.add(wire);
     }
 
-    const axLen=N*unit*1.3;
+    // a/b/c arrows always depict one real unit cell — fixed length
+    // regardless of how many cells are repeated for display.
+    const axLenX=unit*1.3, axLenY=unit*1.3, axLenZ=unit*1.3;
     [
-      {dir:new THREE.Vector3(1,0,0),col:0xff3333,lbl:'a'},
-      {dir:new THREE.Vector3(0,1,0),col:0x33dd33,lbl:'b'},
-      {dir:new THREE.Vector3(0,0,1),col:0x3399ff,lbl:'c'},
-    ].forEach(({dir,col})=>{
-      sg.add(tag(new THREE.ArrowHelper(dir,nodePos(0,0,0),axLen,col,0.3,0.12)));
+      {dir:new THREE.Vector3(1,0,0),col:0xff3333,lbl:'a',len:axLenX},
+      {dir:new THREE.Vector3(0,1,0),col:0x33dd33,lbl:'b',len:axLenY},
+      {dir:new THREE.Vector3(0,0,1),col:0x3399ff,lbl:'c',len:axLenZ},
+    ].forEach(({dir,col,len})=>{
+      sg.add(tag(new THREE.ArrowHelper(dir,nodePos(0,0,0),len,col,0.3,0.12)));
     });
 
     // Axis label screen positions for Miller index case
     const originPt = nodePos(0,0,0);
     const axisExtra = 0.18 * CS;
     axisLabelPts.current = {
-      X: originPt.clone().add(new THREE.Vector3(axLen + axisExtra, 0, 0)),
-      Y: originPt.clone().add(new THREE.Vector3(0, axLen + axisExtra, 0)),
-      Z: originPt.clone().add(new THREE.Vector3(0, 0, axLen + axisExtra)),
+      X: originPt.clone().add(new THREE.Vector3(axLenX + axisExtra, 0, 0)),
+      Y: originPt.clone().add(new THREE.Vector3(0, axLenY + axisExtra, 0)),
+      Z: originPt.clone().add(new THREE.Vector3(0, 0, axLenZ + axisExtra)),
     };
   }
 
@@ -1593,10 +1627,12 @@ export default function AppShell() {
       dStar, note: match ? match.note : '' });
   }
 
-  function drawPlane(h, k, l, N, origin) {
+  function drawPlane(h, k, l, cSize, origin) {
     const sg = sceneGroupRef.current;
     if (h===0&&k===0&&l===0) return;
     const unit=CS;
+    const { x: Nx, y: Ny, z: Nz } = cSize;
+    const maxN = Math.max(Nx, Ny, Nz);
     const norm=new THREE.Vector3(h,k,l).normalize();
     const mag=Math.sqrt(h*h+k*k+l*l);
     const d_world=unit/mag;
@@ -1604,13 +1640,15 @@ export default function AppShell() {
     const ox=origin[0],oy=origin[1],oz=origin[2];
 
     const corners=[];
-    for (let cx=0;cx<=N;cx+=N) for (let cy=0;cy<=N;cy+=N) for (let cz=0;cz<=N;cz+=N)
+    for (let cx=0;cx<=Nx;cx+=Math.max(Nx,1)) for (let cy=0;cy<=Ny;cy+=Math.max(Ny,1)) for (let cz=0;cz<=Nz;cz+=Math.max(Nz,1))
       corners.push(new THREE.Vector3((cx-ox)*unit,(cy-oy)*unit,(cz-oz)*unit));
     const projections=corners.map(c=>c.dot(norm));
     const pMin=Math.min(...projections), pMax=Math.max(...projections);
     const nMin=Math.floor(pMin/d_world)-1, nMax=Math.ceil(pMax/d_world)+1;
     const colors=[0x3355ff,0x33aa33,0xff4433,0xcc44ff,0x00cccc,0xff9900];
-    const planeSize=N*unit*2.0;
+    // Sized off the largest axis so the drawn plane quads fully cover the
+    // box even when the other two axes have fewer repeats.
+    const planeSize=maxN*unit*2.0;
     const planeGeo=new THREE.PlaneGeometry(planeSize,planeSize);
 
     let planeCount=0;
@@ -1632,7 +1670,7 @@ export default function AppShell() {
       planeCount++;
     }
 
-    sg.add(tag(new THREE.ArrowHelper(norm,new THREE.Vector3(0,0,0),N*unit*0.65,0xffdd00,0.35,0.14)));
+    sg.add(tag(new THREE.ArrowHelper(norm,new THREE.Vector3(0,0,0),maxN*unit*0.65,0xffdd00,0.35,0.14)));
 
     const iMat=new THREE.MeshPhongMaterial({color:0xffffff,emissive:0x888800,shininess:120});
     function makeIntercept(x,y,z) {
@@ -1659,11 +1697,11 @@ export default function AppShell() {
     if (symmetryGuideGroupRef.current) symmetryGuideGroupRef.current.visible = false;
     clearGroup(sceneGroupRef.current);
     buildMillerScene(cellSize, millerOrigin);
-    const unit=CS, N=cellSize;
+    const unit=CS;
     orbitTargetRef.current.set(
-      (N/2-millerOrigin[0])*unit,
-      (N/2-millerOrigin[1])*unit,
-      (N/2-millerOrigin[2])*unit
+      (cellSize.x/2-millerOrigin[0])*unit,
+      (cellSize.y/2-millerOrigin[1])*unit,
+      (cellSize.z/2-millerOrigin[2])*unit
     );
     applyOrbit();
     if (millerSub==='dir') drawDirection(millerU, millerV, millerW, cellSize, millerOrigin);
@@ -1760,7 +1798,8 @@ export default function AppShell() {
     
     // Reset controls to defaults when switching tabs - BEFORE changing tab
     if (tab === 'struct') {
-      setCellSizeState(1);
+      setCellSizeState({ x: 1, y: 1, z: 1 });
+      setCellSizeMode('preset');
       setShowBonds(true);
       setRenderMode('bs');
       orbitTargetRef.current.set(0,0,0);
@@ -1804,6 +1843,30 @@ export default function AppShell() {
     // Change tab and increment switch key to force effect re-run
     setCurrentTab(tab);
     setTabSwitchKey(k => k + 1);
+  }
+
+  // Presets always set all three axes to the same N; a custom axis edit
+  // only touches that one axis, leaving the other two as they were, capped
+  // at MAX_CELL_REPS per axis to keep mesh counts from freezing the tab.
+  function setCellPreset(n) {
+    setCellSizeMode('preset');
+    setCellSizeState({ x: n, y: n, z: n });
+  }
+  function setCellAxis(axis, value) {
+    const n = Math.max(1, Math.min(MAX_CELL_REPS, Math.round(Number(value)) || 1));
+    setCellSizeState(prev => ({ ...prev, [axis]: n }));
+  }
+
+  // Custom origin corner accepts any real (fractional) value per axis, so
+  // a direction/plane can be verified starting from a non-lattice point
+  // such as a face- or body-centred atom (e.g. 0.5, 0.5, 0).
+  function setMillerOriginAxis(idx, value) {
+    const n = Number(value);
+    setMillerOrigin(prev => {
+      const next = [...prev];
+      next[idx] = Number.isFinite(n) ? n : 0;
+      return next;
+    });
   }
 
   function handleSymmetryReset() {
@@ -2541,7 +2604,17 @@ export default function AppShell() {
       const p = JSON.parse(raw);
       if (p.lang) setLang(p.lang);
       if (p.struct && STRUCTS[p.struct]) setStructKey(p.struct);
-      if (p.cellSize) setCellSizeState(p.cellSize);
+      if (p.cellSize) {
+        const clamp = (v) => Math.max(1, Math.min(MAX_CELL_REPS, Math.round(Number(v)) || 1));
+        if (typeof p.cellSize === 'number') {
+          // Back-compat with prefs saved before per-axis counts existed.
+          const n = clamp(p.cellSize);
+          setCellSizeState({ x: n, y: n, z: n });
+        } else if (p.cellSize.x !== undefined && p.cellSize.y !== undefined && p.cellSize.z !== undefined) {
+          setCellSizeState({ x: clamp(p.cellSize.x), y: clamp(p.cellSize.y), z: clamp(p.cellSize.z) });
+        }
+      }
+      if (p.cellSizeMode === 'custom' || p.cellSizeMode === 'preset') setCellSizeMode(p.cellSizeMode);
       if (p.showBonds === false) setShowBonds(false);
       if (p.renderMode) setRenderMode(p.renderMode);
       if (p.autoRot === false) setAutoRot(false);
@@ -2559,17 +2632,20 @@ export default function AppShell() {
   useEffect(() => {
     try {
       localStorage.setItem('crystaledu_prefs', JSON.stringify({
-        struct:structKey, cellSize, showBonds, renderMode, autoRot, lang:lang,
+        struct:structKey, cellSize, cellSizeMode, showBonds, renderMode, autoRot, lang:lang,
         millerSub, millerCells, millerU, millerV, millerW, millerH, millerK, millerL,
       }));
     } catch(e) {}
-  }, [structKey, cellSize, showBonds, renderMode, autoRot, lang, millerSub, millerCells, millerU, millerV, millerW, millerH, millerK, millerL]);
+  }, [structKey, cellSize, cellSizeMode, showBonds, renderMode, autoRot, lang, millerSub, millerCells, millerU, millerV, millerW, millerH, millerK, millerL]);
 
   // ── Reset camera ──────────────────────────────────────────────────────────
   function resetCam() {
-    if (currentTab==='miller') setDefaultOrbit(1.0, 0.7, cellSize===1?16:cellSize===2?24:32);
-    else if (currentTab==='symmetry') setDefaultOrbit(1.05, 0.55, cellSize===1?24:cellSize===2?26:28);
-    else setDefaultOrbit(1.1, 0.6, cellSize===1?14:cellSize===2?26:38);
+    // Camera pull-back distance is driven by the largest axis's repeat
+    // count, so an asymmetric supercell (e.g. 3x1x1) still fits in frame.
+    const maxCellN = Math.max(cellSize.x, cellSize.y, cellSize.z);
+    if (currentTab==='miller') setDefaultOrbit(1.0, 0.7, 16 + (maxCellN-1)*8);
+    else if (currentTab==='symmetry') setDefaultOrbit(1.05, 0.55, 24 + (maxCellN-1)*2);
+    else setDefaultOrbit(1.1, 0.6, 14 + (maxCellN-1)*12);
     applyOrbit();
   }
 
@@ -2658,11 +2734,14 @@ export default function AppShell() {
               t={t}
               structKey={structKey}
               cellSize={cellSize}
+              cellSizeMode={cellSizeMode}
               showBonds={showBonds}
               renderMode={renderMode}
               structInfo={structInfo}
               onStructChange={setStructKey}
-              onCellSize={setCellSizeState}
+              onCellSize={setCellPreset}
+              onCellSizeModeChange={setCellSizeMode}
+              onCellAxisChange={setCellAxis}
               onBonds={setShowBonds}
               onRenderMode={setRenderMode}
             />
@@ -2672,12 +2751,18 @@ export default function AppShell() {
               t={t}
               millerSub={millerSub}
               millerCells={cellSize}
+              cellSizeMode={cellSizeMode}
               millerOrigin={millerOrigin}
+              originMode={millerOriginMode}
               millerU={millerU} millerV={millerV} millerW={millerW}
               millerH={millerH} millerK={millerK} millerL={millerL}
               onSubTab={setMillerSub}
-              onCells={setCellSizeState}
-              onOrigin={(str) => setMillerOrigin(str.split(',').map(Number))}
+              onCells={setCellPreset}
+              onCellSizeModeChange={setCellSizeMode}
+              onCellAxisChange={setCellAxis}
+              onOrigin={(str) => { setMillerOriginMode('preset'); setMillerOrigin(str.split(',').map(Number)); }}
+              onOriginModeChange={setMillerOriginMode}
+              onOriginAxisChange={setMillerOriginAxis}
               onUVW={(key, val) => {
                 if (key === 'u') setMillerU(Number(val));
                 else if (key === 'v') setMillerV(Number(val));
@@ -2947,21 +3032,30 @@ export default function AppShell() {
         {currentTab === 'struct' && (
           <StructControls
             t={t} structKey={structKey} cellSize={cellSize}
+            cellSizeMode={cellSizeMode}
             showBonds={showBonds} renderMode={renderMode}
             structInfo={structInfo}
-            onStructChange={setStructKey} onCellSize={setCellSizeState}
+            onStructChange={setStructKey} onCellSize={setCellPreset}
+            onCellSizeModeChange={setCellSizeMode}
+            onCellAxisChange={setCellAxis}
             onBonds={setShowBonds} onRenderMode={setRenderMode}
           />
         )}
         {currentTab === 'miller' && (
           <MillerControls
             t={t} millerSub={millerSub} millerCells={cellSize}
+            cellSizeMode={cellSizeMode}
             millerOrigin={millerOrigin}
+            originMode={millerOriginMode}
             millerU={millerU} millerV={millerV} millerW={millerW}
             millerH={millerH} millerK={millerK} millerL={millerL}
             onSubTab={setMillerSub}
-            onCells={setCellSizeState}
-            onOrigin={(str) => setMillerOrigin(str.split(',').map(Number))}
+            onCells={setCellPreset}
+            onCellSizeModeChange={setCellSizeMode}
+            onCellAxisChange={setCellAxis}
+            onOrigin={(str) => { setMillerOriginMode('preset'); setMillerOrigin(str.split(',').map(Number)); }}
+            onOriginModeChange={setMillerOriginMode}
+            onOriginAxisChange={setMillerOriginAxis}
             onUVW={(key, val) => {
               if (key === 'u') setMillerU(Number(val));
               else if (key === 'v') setMillerV(Number(val));

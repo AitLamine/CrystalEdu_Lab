@@ -2,6 +2,7 @@
 
 import { Fragment } from 'react'
 import OverbarNumber from './OverbarNumber'
+import CellRepeatControl from './CellRepeatControl'
 
 const DIR_PRESETS = [
   {uvw:[1,0,0]},{uvw:[0,1,0]},{uvw:[0,0,1]},{uvw:[1,1,0]},
@@ -21,10 +22,11 @@ function IdxList({ values }) {
 }
 
 export default function MillerControls({
-  t, millerSub, millerCells, millerOrigin,
+  t, millerSub, millerCells, cellSizeMode, millerOrigin, originMode,
   millerU, millerV, millerW,
   millerH, millerK, millerL,
-  onSubTab, onCells, onOrigin,
+  onSubTab, onCells, onCellSizeModeChange, onCellAxisChange, onOrigin,
+  onOriginModeChange, onOriginAxisChange,
   onUVW, onHKL,
   infoDir, noteDir, infoPlane, notePlane,
 }) {
@@ -35,24 +37,60 @@ export default function MillerControls({
         <button className={`sub-tab${millerSub==='plane'?' active':''}`} onClick={() => onSubTab('plane')}>{t('millerPlaneTab')}</button>
       </div>
 
-      <span className="ctrl-label">{t('labelCellRep')}</span>
-      <div className="mode-toggle">
-        {[1,2,3].map(n => (
-          <button key={n} className={`mode-btn${millerCells===n?' active':''}`} onClick={() => onCells(n)}>{n}x{n}x{n}</button>
-        ))}
-      </div>
+      <CellRepeatControl
+        t={t}
+        label={t('labelCellRep')}
+        cellSize={millerCells}
+        cellSizeMode={cellSizeMode}
+        onPreset={onCells}
+        onModeChange={onCellSizeModeChange}
+        onAxisChange={onCellAxisChange}
+      />
 
       <span className="ctrl-label">{t('labelOriginCorner')}</span>
-      <select value={millerOrigin.join(',')} onChange={e => onOrigin(e.target.value)} style={{ marginBottom: 4 }}>
-        <option value="0,0,0">{t('origin000')}</option>
-        <option value="1,0,0">[1 0 0]</option>
-        <option value="0,1,0">[0 1 0]</option>
-        <option value="0,0,1">[0 0 1]</option>
-        <option value="1,1,0">[1 1 0]</option>
-        <option value="1,0,1">[1 0 1]</option>
-        <option value="0,1,1">[0 1 1]</option>
-        <option value="1,1,1">[1 1 1]</option>
-      </select>
+      {originMode === 'custom' ? (
+        <div style={{marginBottom:8}}>
+          <div style={{display:'flex', gap:4, marginBottom:6}}>
+            {['a','b','c'].map((lbl, i) => (
+              <div key={lbl} style={{flex:1, display:'flex', alignItems:'center', gap:4}}>
+                <span style={{fontSize:'11px', color:'var(--dim)'}}>{lbl}</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={millerOrigin[i]}
+                  onChange={e => onOriginAxisChange(i, e.target.value)}
+                  style={{width:'100%', padding:'4px', border:'1px solid var(--border)', borderRadius:'4px', fontSize:'12px'}}
+                />
+              </div>
+            ))}
+          </div>
+          <button
+            onClick={() => onOriginModeChange('preset')}
+            style={{width:'100%', padding:'4px', fontSize:'10px', color:'var(--dim)', background:'transparent', border:'none', cursor:'pointer', textDecoration:'underline'}}
+          >
+            {t('btnUseOriginPreset')}
+          </button>
+        </div>
+      ) : (
+        <div style={{marginBottom:8}}>
+          <select value={millerOrigin.join(',')} onChange={e => onOrigin(e.target.value)} style={{ marginBottom: 4, width:'100%' }}>
+            <option value="0,0,0">{t('origin000')}</option>
+            <option value="1,0,0">[1 0 0]</option>
+            <option value="0,1,0">[0 1 0]</option>
+            <option value="0,0,1">[0 0 1]</option>
+            <option value="1,1,0">[1 1 0]</option>
+            <option value="1,0,1">[1 0 1]</option>
+            <option value="0,1,1">[0 1 1]</option>
+            <option value="1,1,1">[1 1 1]</option>
+          </select>
+          <button
+            onClick={() => onOriginModeChange('custom')}
+            style={{width:'100%', padding:'4px', fontSize:'10px', color:'var(--dim)', background:'transparent', border:'none', cursor:'pointer', textDecoration:'underline'}}
+          >
+            {t('btnCustomOrigin')}
+          </button>
+        </div>
+      )}
 
       {millerSub === 'dir' && (
         <div>

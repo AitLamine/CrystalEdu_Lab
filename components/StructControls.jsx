@@ -1,10 +1,11 @@
 'use client'
 import { STRUCTS, CUBIC_STRUCT_KEYS } from '@/lib/structs';
 import { STRUCT_NAME_KEY } from '@/lib/translations';
+import CellRepeatControl from './CellRepeatControl';
 
 export default function StructControls({
-  t, structKey, cellSize, showBonds, renderMode,
-  onStructChange, onCellSize, onBonds, onRenderMode,
+  t, structKey, cellSize, cellSizeMode, showBonds, renderMode,
+  onStructChange, onCellSize, onCellSizeModeChange, onCellAxisChange, onBonds, onRenderMode,
   structInfo,
 }) {
   const infoRows = structInfo?.rows || [];
@@ -49,12 +50,15 @@ export default function StructControls({
         )}
       </select>
 
-      <span className="ctrl-label">{t('labelSupercell')}</span>
-      <div className="mode-toggle">
-        {[1,2,3].map(n => (
-          <button key={n} className={`mode-btn${cellSize===n?' active':''}`} onClick={() => onCellSize(n)}>{n}×{n}×{n}</button>
-        ))}
-      </div>
+      <CellRepeatControl
+        t={t}
+        label={t('labelSupercell')}
+        cellSize={cellSize}
+        cellSizeMode={cellSizeMode}
+        onPreset={onCellSize}
+        onModeChange={onCellSizeModeChange}
+        onAxisChange={onCellAxisChange}
+      />
 
       {CUBIC_STRUCT_KEYS.includes(structKey) && (
         <>
