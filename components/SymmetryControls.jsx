@@ -319,15 +319,23 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
     ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
     ctx.stroke();
 
-    // Fixed axis-orientation legend, top-left corner of the white square:
+    // Axis-orientation legend, top-left corner of the white square:
     // horizontal = b, vertical = a, out-of-page (toward viewer) = c.
+    // Scaled by the circle's own (pre-zoom) radius — not by projectionZoom,
+    // which is a separate user control — so shrinking the window/panel
+    // shrinks the legend right along with the circle instead of leaving it
+    // at a fixed pixel size that starts overlapping the circle once the
+    // canvas gets small.
     {
-      const ox = 32, oy = 32, armLen = 28, headLen = 6;
+      const LEGEND_REF_RADIUS = 180;
+      const legendScale = Math.max(0.45, Math.min(1, baseRadius / LEGEND_REF_RADIUS));
+      const ox = 32 * legendScale, oy = 32 * legendScale;
+      const armLen = 28 * legendScale, headLen = 6 * legendScale;
       ctx.save();
       ctx.strokeStyle = '#000';
       ctx.fillStyle = '#000';
-      ctx.lineWidth = 1.5;
-      ctx.font = 'bold 12px Arial';
+      ctx.lineWidth = 1.5 * legendScale;
+      ctx.font = `bold ${(12 * legendScale).toFixed(1)}px Arial`;
 
       const drawAxisArrow = (dx, dy, label, labelDx, labelDy) => {
         const tx = ox + dx, ty = oy + dy;
@@ -344,7 +352,7 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
         ctx.fill();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(label, tx + labelDx, ty + labelDy);
+        ctx.fillText(label, tx + labelDx * legendScale, ty + labelDy * legendScale);
       };
 
       drawAxisArrow(armLen, 0, 'y', 10, 0);  // horizontal → b (right)
@@ -353,14 +361,14 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       // c: toward viewer, drawn as a circled dot at the corner where a/b
       // originate (standard out-of-page symbol)
       ctx.beginPath();
-      ctx.arc(ox, oy, 5, 0, 2 * Math.PI);
+      ctx.arc(ox, oy, 5 * legendScale, 0, 2 * Math.PI);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(ox, oy, 1.6, 0, 2 * Math.PI);
+      ctx.arc(ox, oy, 1.6 * legendScale, 0, 2 * Math.PI);
       ctx.fill();
       ctx.textAlign = 'right';
       ctx.textBaseline = 'bottom';
-      ctx.fillText('z', ox - 8, oy - 8);
+      ctx.fillText('z', ox - 8 * legendScale, oy - 8 * legendScale);
 
       ctx.restore();
     }
