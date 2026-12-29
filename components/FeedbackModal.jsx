@@ -1,5 +1,6 @@
 'use client'
 import { useState } from 'react'
+import Dialog from './Dialog'
 
 const FORMSPREE = 'https://formspree.io/f/xzdjdnyb'
 
@@ -47,43 +48,36 @@ export default function FeedbackModal({ open, onClose, t }) {
     onClose()
   }
 
-  if (!open) return null
-
   return (
-    <div className="feedback-overlay open" onClick={e => { if (e.target === e.currentTarget) handleClose() }}>
-      <div className="feedback-modal">
-        <div className="fm-header">
-          <span className="fm-title">{t('fbTitle')}</span>
-          <button className="fm-close" onClick={handleClose}>✕</button>
-        </div>
+    <Dialog open={open} onClose={handleClose} title={t('fbTitle')} closeLabel={t('btnClose')}>
         <p className="fm-desc">{t('fbDesc')}</p>
 
         {!success ? (
           <>
             <div style={{ display: 'flex', gap: 8, marginBottom: 2 }}>
               <div style={{ flex: 1 }}>
-                <span className="ctrl-label" style={{ marginTop: 0 }}>{t('fbName')} <span style={{ color: 'var(--dim)', fontSize: '0.65rem', textTransform: 'none' }}>{t('fbOptional')}</span></span>
-                <input className="fm-input" type="text" placeholder={t('fbNamePlaceholder')} value={name} onChange={e => setName(e.target.value)} />
+                <label htmlFor="fb-name" className="ctrl-label" style={{ marginTop: 0 }}>{t('fbName')} <span className="fm-optional">{t('fbOptional')}</span></label>
+                <input id="fb-name" autoComplete="name" className="fm-input" type="text" placeholder={t('fbNamePlaceholder')} value={name} onChange={e => setName(e.target.value)} />
               </div>
               <div style={{ flex: 1 }}>
-                <span className="ctrl-label" style={{ marginTop: 0 }}>{t('fbEmail')} <span style={{ color: 'var(--dim)', fontSize: '0.65rem', textTransform: 'none' }}>{t('fbOptional')}</span></span>
-                <input className="fm-input" type="email" placeholder="your@email.com" value={email} onChange={e => setEmail(e.target.value)} />
+                <label htmlFor="fb-email" className="ctrl-label" style={{ marginTop: 0 }}>{t('fbEmail')} <span className="fm-optional">{t('fbOptional')}</span></label>
+                <input id="fb-email" autoComplete="email" className="fm-input" type="email" placeholder={t('fbEmailPlaceholder')} value={email} onChange={e => setEmail(e.target.value)} />
               </div>
             </div>
 
-            <span className="ctrl-label">{t('fbRating')}</span>
-            <div className="mode-toggle" style={{ marginBottom: 8 }}>
+            <span className="ctrl-label" id="fb-rating">{t('fbRating')}</span>
+            <div className="mode-toggle" role="group" aria-labelledby="fb-rating" style={{ marginBottom: 8 }}>
               {[1,2,3,4,5].map(i => (
-                <button key={i} className={`mode-btn${rating >= i ? ' active' : ''}`} onClick={() => setRating(i)}>
+                <button key={i} className={`mode-btn${rating === i ? ' active' : ''}`} aria-pressed={rating === i} aria-label={`${i}/5`} onClick={() => setRating(i)}>
                   {'★'.repeat(i)}
                 </button>
               ))}
             </div>
 
-            <span className="ctrl-label">{t('fbMessage')} <span style={{ color: 'var(--accent)' }}>*</span></span>
-            <textarea className="fm-textarea" placeholder={t('fbMessagePlaceholder')} value={message} onChange={e => setMessage(e.target.value)} />
+            <label htmlFor="fb-message" className="ctrl-label">{t('fbMessage')} <span aria-hidden="true">*</span></label>
+            <textarea id="fb-message" required className="fm-textarea" placeholder={t('fbMessagePlaceholder')} value={message} onChange={e => setMessage(e.target.value)} />
 
-            {error && <div style={{ color: '#ff6b6b', fontSize: '0.72rem', marginTop: 4 }}>{error}</div>}
+            {error && <div role="alert" className="fm-error">{error}</div>}
 
             <button
               className="btn-action"
@@ -95,14 +89,13 @@ export default function FeedbackModal({ open, onClose, t }) {
             </button>
           </>
         ) : (
-          <div style={{ textAlign: 'center', padding: '16px 0' }}>
+          <div role="status" style={{ textAlign: 'center', padding: '16px 0' }}>
             <div style={{ fontSize: '2rem', marginBottom: 8 }}>✓</div>
-            <div style={{ color: 'var(--green)', fontFamily: 'Share Tech Mono, monospace', fontSize: '1rem', marginBottom: 6 }}>{t('fbSentTitle')}</div>
+            <div style={{ color: 'var(--green)', fontFamily: 'var(--font-mono)', fontSize: '1rem', marginBottom: 6 }}>{t('fbSentTitle')}</div>
             <p style={{ fontSize: '0.8rem', color: 'var(--text)', marginBottom: 14 }}>{t('fbThankYou')}</p>
             <button className="btn-action" onClick={() => setSuccess(false)}>{t('fbSendAnother')}</button>
           </div>
         )}
-      </div>
-    </div>
+    </Dialog>
   )
 }

@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, useRef, useEffect, useCallback } from 'react';
-import { SYMMETRY_OPERATIONS } from '@/lib/symmetryOperations';
+import { useRef, useEffect, useCallback } from 'react';
+import { SYMMETRY_OPERATIONS, generateOrbitPoints, isNonNegativeSide } from '@/lib/symmetryOperations';
+import NumberField from './NumberField';
 
 // Renders labels like "4̄" or "2̄//Oz" with the overbar drawn as a precise CSS
 // border instead of relying on the Unicode combining-macron character: fonts
@@ -26,29 +27,17 @@ function OverbarLabel({ text }) {
 
 export default function SymmetryControls({
   t,
-  startPoint,
-  onStartPoint,
   selectedOperation,
   onOperationSelect,
   selectedAxis,
   onAxisSelect,
   axisAutoSynced,
-  onApplyOperation,
   onReset,
   onUndo,
   operationsLog,
   stepMode,
   onStepModeToggle,
   stepFreshEntry,
-  currentStep,
-  onCurrentStep,
-  // Application Mode props
-  currentBasePoint,
-  onBasePointChange,
-  savedAtoms,
-  onSavedAtomsChange,
-  previewAtom,
-  onPreviewAtomChange,
   selectedAngle,
   onAngleChange,
   angleMode,
@@ -56,13 +45,8 @@ export default function SymmetryControls({
   onApplyRotation,
   onApplyInversion,
   onSavePosition,
-  onDiscardPreview,
-  showConfirmBar,
-  onShowConfirmBar,
   animationSpeed,
   onAnimationSpeedChange,
-  projectionZoom,
-  onProjectionZoomChange,
 }) {
   // ── Operation Buttons ──────────────────────────────────────────────────────
   const properOps = ['1', '2//Oz', '2//Oy', '3', '4', '6'];
@@ -71,10 +55,12 @@ export default function SymmetryControls({
   // yet (only the default point is shown), so suppress the "1" highlight
   // that would otherwise make it look already clicked.
   const suppressOpHighlight = stepMode && stepFreshEntry;
+  const lastEntry = operationsLog[operationsLog.length - 1];
+  const stepHint = t(lastEntry?.type === 'transform' ? 'stepHintSave' : 'stepHintMove', { n: operationsLog.length + 1 });
 
   return (
     <div id="ctrl-symmetry" className="controls active">
-      <span className="ctrl-label">{t('labelSymmetry')}</span>
+      <p className="tab-tip">{t('tipSymmetry')}</p>
 
       {/* Operation Selector */}
       <span className="ctrl-label">{t('labelSelectOperation')}</span>
@@ -87,6 +73,7 @@ export default function SymmetryControls({
             <button
               key={op}
               className={`mode-btn${selectedOperation===op && !suppressOpHighlight?' active':''}`}
+              aria-pressed={selectedOperation===op && !suppressOpHighlight}
               onClick={() => onOperationSelect(op)}
               style={{fontSize:'11px', padding:'4px 2px', flex:'1 1 30%', whiteSpace:'nowrap'}}
             >
@@ -104,6 +91,7 @@ export default function SymmetryControls({
             <button
               key={op}
               className={`mode-btn${selectedOperation===op && !suppressOpHighlight?' active':''}`}
+              aria-pressed={selectedOperation===op && !suppressOpHighlight}
               onClick={() => onOperationSelect(op)}
               style={{fontSize:'11px', padding:'4px 2px', flex:'1 1 30%'}}
             >
@@ -119,12 +107,10 @@ export default function SymmetryControls({
       <div style={{marginBottom:8}}>
         <span className="ctrl-label">{t('labelApplicationMode')}</span>
         <div className="mode-toggle">
-          <button className={`mode-btn${stepMode?' active':''}`} onClick={onStepModeToggle}>{t('modeStepByStep')}</button>
+          <button className={`mode-btn${stepMode?' active':''}`} aria-pressed={stepMode} onClick={onStepModeToggle}>{t('modeStepByStep')}</button>
         </div>
         {stepMode && (
-          <div style={{marginTop:4, fontSize:'11px', color:'var(--dim)'}}>
-            {t('logStepLabel', { n: currentStep })}: {currentStep === 1 ? t('stepApplyOperation') : t('stepShowResult')}
-          </div>
+          <div role="status" style={{marginTop:6, fontSize:'12px', color:'var(--dim)'}}>{stepHint}</div>
         )}
       </div>
 
@@ -137,6 +123,7 @@ export default function SymmetryControls({
               <button
                 key={ax}
                 className={`mode-btn${selectedAxis===ax && !axisAutoSynced?' active':''}`}
+                aria-pressed={selectedAxis===ax && !axisAutoSynced}
                 onClick={() => onAxisSelect(ax)}
               >
                 {{ a: 'x', b: 'y', c: 'z' }[ax]}
@@ -158,14 +145,14 @@ export default function SymmetryControls({
           <div style={{marginBottom:8}}>
             <span className="ctrl-label">{t('labelAnimSpeed')}</span>
             <div className="mode-toggle">
-              <button className={`mode-btn${animationSpeed === 'slow' ? ' active' : ''}`} onClick={() => onAnimationSpeedChange('slow')}>{t('speedSlow')}</button>
-              <button className={`mode-btn${animationSpeed === 'normal' ? ' active' : ''}`} onClick={() => onAnimationSpeedChange('normal')}>{t('speedNormal')}</button>
-              <button className={`mode-btn${animationSpeed === 'fast' ? ' active' : ''}`} onClick={() => onAnimationSpeedChange('fast')}>{t('speedFast')}</button>
+              <button className={`mode-btn${animationSpeed === 'slow' ? ' active' : ''}`} aria-pressed={animationSpeed === 'slow'} onClick={() => onAnimationSpeedChange('slow')}>{t('speedSlow')}</button>
+              <button className={`mode-btn${animationSpeed === 'normal' ? ' active' : ''}`} aria-pressed={animationSpeed === 'normal'} onClick={() => onAnimationSpeedChange('normal')}>{t('speedNormal')}</button>
+              <button className={`mode-btn${animationSpeed === 'fast' ? ' active' : ''}`} aria-pressed={animationSpeed === 'fast'} onClick={() => onAnimationSpeedChange('fast')}>{t('speedFast')}</button>
             </div>
           </div>
 
           {/* Angle Selector UI */}
-          <div style={{marginBottom:8, padding:'8px', border:'1px solid var(--border)', borderRadius:'4px', background:'var(--panel-bg)'}}>
+          <div style={{marginBottom:8, padding:'8px', border:'1px solid var(--border)', borderRadius:'4px', background:'var(--panel)'}}>
             <div style={{fontSize:'11px', fontWeight:500, color:'var(--text)', marginBottom:6}}>{t('labelAngle')}</div>
 
             {angleMode === 'preset' ? (
@@ -175,6 +162,7 @@ export default function SymmetryControls({
                     <button
                       key={angle}
                       className={`mode-btn${selectedAngle === angle ? ' active' : ''}`}
+                      aria-pressed={selectedAngle === angle}
                       onClick={() => onAngleChange(angle)}
                       style={{fontSize:'11px', padding:'4px 8px', flex: '1 1 22%'}}
                     >
@@ -184,7 +172,7 @@ export default function SymmetryControls({
                 </div>
                 <button
                   onClick={() => onAngleModeChange('custom')}
-                  style={{width:'100%', padding:'4px', fontSize:'10px', color:'var(--dim)', background:'transparent', border:'none', cursor:'pointer', textDecoration:'underline'}}
+                  className="link-btn"
                 >
                   {t('btnCustomAngle')}
                 </button>
@@ -192,23 +180,19 @@ export default function SymmetryControls({
             ) : (
               <>
                 <div style={{display:'flex', gap:4, marginBottom:6}}>
-                  <input
-                    type="number"
-                    min="1"
-                    max="359"
+                  <NumberField
+                    className="small-input"
+                    aria-label={t('labelAngle')}
+                    min={1}
+                    max={359}
                     value={selectedAngle}
-                    onChange={e => onAngleChange(Math.max(1, Math.min(359, Number(e.target.value) || 0)))}
-                    onBlur={e => {
-                      const val = Number(e.target.value);
-                      if (val < 1 || val > 359) onAngleChange(120);
-                    }}
-                    style={{flex:1, padding:'4px', border:'1px solid var(--border)', borderRadius:'4px', fontSize:'12px'}}
+                    onCommit={onAngleChange}
                   />
                   <span style={{padding:'4px 8px', fontSize:'11px', color:'var(--dim)'}}>°</span>
                 </div>
                 <button
                   onClick={() => onAngleModeChange('preset')}
-                  style={{width:'100%', padding:'4px', fontSize:'10px', color:'var(--dim)', background:'transparent', border:'none', cursor:'pointer', textDecoration:'underline'}}
+                  className="link-btn"
                 >
                   {t('btnUsePreset')}
                 </button>
@@ -220,29 +204,15 @@ export default function SymmetryControls({
           <div className="ops-row" style={{marginBottom:6, gap:6}}>
             <button
               className="mode-btn"
-              onClick={() => {
-                try {
-                  onApplyRotation(selectedAngle);
-                } catch (error) {
-                  console.error('SymmetryControls: error in onApplyRotation', error);
-                  alert(`Error applying rotation: ${error.message || 'Unknown error occurred'}`);
-                }
-              }}
-              style={{flex:1, background:'#378ADD', display:'flex', alignItems:'center', justifyContent:'center', gap:4, fontSize:'11px'}}
+              onClick={() => onApplyRotation(selectedAngle)}
+              style={{flex:1, background:'#1f6fc0', color:'white', display:'flex', alignItems:'center', justifyContent:'center', gap:4, fontSize:'11px'}}
             >
               ↻ {t('btnRotate')} {selectedAngle}°
             </button>
             <button
               className="mode-btn"
-              onClick={() => {
-                try {
-                  onApplyInversion();
-                } catch (error) {
-                  console.error('SymmetryControls: error in onApplyInversion', error);
-                  alert(`Error applying inversion: ${error.message || 'Unknown error occurred'}`);
-                }
-              }}
-              style={{flex:1, background:'#c8921a', display:'flex', alignItems:'center', justifyContent:'center', gap:4, fontSize:'11px'}}
+              onClick={onApplyInversion}
+              style={{flex:1, background:'#8a6200', color:'white', display:'flex', alignItems:'center', justifyContent:'center', gap:4, fontSize:'11px'}}
             >
               ⊙ {t('labelInversion')}
             </button>
@@ -259,7 +229,7 @@ export default function SymmetryControls({
             <button
               className="mode-btn"
               onClick={onSavePosition}
-              style={{fontSize:'11px', background:'#28a745', color:'white'}}
+              style={{flex:'1 1 100%', fontSize:'11px', background:'#1e7e34', color:'white'}}
             >
               {t('btnSavePosition')}
             </button>
@@ -270,8 +240,86 @@ export default function SymmetryControls({
   );
 }
 
+// ── Symbols of the symmetry elements ─────────────────────────────────────────
+// Standard signs of the Hermann-Mauguin notation: full lens, triangle, square and
+// hexagon for the rotation axes 2, 3, 4 and 6; small open circle for the centre
+// 1̄; triangle with a small open circle for 3̄; open square with a lens for 4̄;
+// open hexagon with a triangle for 6̄. The identity has no sign.
+function drawElementSymbol(ctx, operation, cx, cy, radius) {
+  const u = Math.max(6, Math.min(20, radius * 0.075));
+  const INK = '#1a2a4f';
+  ctx.save();
+  ctx.strokeStyle = INK;
+  ctx.fillStyle = INK;
+  ctx.lineWidth = Math.max(1.4, u * 0.14);
+
+  const polygon = (n, r, start) => {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = start + (2 * Math.PI * i) / n;
+      ctx[i ? 'lineTo' : 'moveTo'](cx + r * Math.cos(a), cy + r * Math.sin(a));
+    }
+    ctx.closePath();
+  };
+  const lens = (x, y, halfLength, halfWidth) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y - halfLength);
+    ctx.quadraticCurveTo(x + 2 * halfWidth, y, x, y + halfLength);
+    ctx.quadraticCurveTo(x - 2 * halfWidth, y, x, y - halfLength);
+    ctx.closePath();
+    ctx.fill();
+  };
+  const openCircle = (r) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, 2 * Math.PI);
+    ctx.save();
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+    ctx.restore();
+    ctx.stroke();
+  };
+  const UP = -Math.PI / 2;
+
+  switch (operation) {
+    case '2//Oz': lens(cx, cy, u * 1.15, u * 0.42); break;
+    case '3': polygon(3, u * 1.1, UP); ctx.fill(); break;
+    case '4': polygon(4, u * 1.05, UP); ctx.fill(); break;
+    case '6': polygon(6, u, UP); ctx.fill(); break;
+    case '1̄': openCircle(u * 0.42); break;
+    case '3̄': polygon(3, u * 1.35, UP); ctx.fill(); openCircle(u * 0.34); break;
+    case '4̄': polygon(4, u * 1.2, UP); ctx.stroke(); lens(cx, cy, u * 1.15, u * 0.4); break;
+    case '6̄': polygon(6, u * 1.15, UP); ctx.stroke(); polygon(3, u * 1.1, UP); ctx.fill(); break;
+    case '2//Oy': {
+      // Axis lying in the plane: thin line, with the 2-fold sign at both ends.
+      ctx.save();
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(cx - radius, cy);
+      ctx.lineTo(cx + radius, cy);
+      ctx.stroke();
+      ctx.restore();
+      lens(cx - radius, cy, u * 1.15, u * 0.42);
+      lens(cx + radius, cy, u * 1.15, u * 0.42);
+      break;
+    }
+    case '2̄//Oy': {
+      // Mirror perpendicular to the plane of the drawing: thick full line.
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = '#222';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - radius);
+      ctx.lineTo(cx, cy + radius);
+      ctx.stroke();
+      break;
+    }
+    default: break;
+  }
+  ctx.restore();
+}
+
 // ── Stereographic Projection Canvas Component ────────────────────────────────
-export function StereographicProjection({ t, selectedOperation, operationsLog, startPoint, savedAtoms, previewAtom, currentBasePoint, stepMode, projectionZoom = 1, onProjectionZoomChange = () => {} }) {
+export function StereographicProjection({ t, selectedOperation, startPoint, savedAtoms, previewAtom, currentBasePoint, stepMode, projectionZoom = 1, onProjectionZoomChange = () => {} }) {
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
 
@@ -312,9 +360,11 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
     // Clear canvas
     ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
 
-    // Draw projection circle
-    ctx.strokeStyle = '#666';
-    ctx.lineWidth = selectedOperation === '2̄//Oz' ? 3 : 1;
+    // Projection circle: thick when the plane of the drawing is itself a mirror,
+    // i.e. for the mirror perpendicular to Oz and for 6̄ (= 3/m).
+    const mirrorInPlane = selectedOperation === '2̄//Oz' || selectedOperation === '6̄';
+    ctx.strokeStyle = mirrorInPlane ? '#222' : '#666';
+    ctx.lineWidth = mirrorInPlane ? 3.5 : 1;
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, 0, 2 * Math.PI);
     ctx.stroke();
@@ -373,44 +423,10 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       ctx.restore();
     }
 
-    // Draw axis indicators
-    if (selectedOperation === '2̄//Oy') {
-      ctx.strokeStyle = '#333';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(centerX, centerY - radius);
-      ctx.lineTo(centerX, centerY + radius);
-      ctx.stroke();
-    }
-    if (selectedOperation === '2//Oy') {
-      ctx.strokeStyle = '#333';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(centerX - radius, centerY);
-      ctx.lineTo(centerX + radius, centerY);
-      ctx.stroke();
-    }
-
+    // Symbol of the symmetry element, drawn as shapes (not font characters) so
+    // that it scales with the circle and looks the same on every device.
     const op = SYMMETRY_OPERATIONS[selectedOperation];
-    if (op) {
-      ctx.fillStyle = op.type === 'improper' ? '#999' : '#000';
-      ctx.font = 'bold 16px Arial';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
-      let symbol = '•';
-      if (op.order === 3) symbol = '▲';
-      else if (op.order === 4) symbol = '◆';
-      else if (op.order === 6) symbol = '⬡';
-      else if (selectedOperation === '1̄') symbol = '○';
-
-      ctx.fillText(symbol, centerX, centerY);
-    }
-
-    // Pull marker positions in a bit from the true projected radius so a
-    // point lying exactly in the equatorial plane (height=0) doesn't render
-    // right on top of the circle's border stroke.
-    const MARKER_INSET = 0.9;
+    drawElementSymbol(ctx, selectedOperation, centerX, centerY, radius);
 
     const projectPoint = (point) => {
       const [x, y, z] = Array.isArray(point) ? point : [point.x, point.y, point.z];
@@ -431,18 +447,13 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       const r_total = Math.sqrt(planeX * planeX + planeY * planeY + height * height);
       if (r_total === 0) return null;
 
-      const zn = height / r_total;
-      // Treat -0 as the negative side, not the positive one: JS evaluates
-      // `-0 >= 0` as true, which would otherwise draw an inverted point
-      // (whose z can become exactly -0 when the original was +0) as
-      // "above" again instead of on the opposite side of the plane.
-      const znIsAbove = !Object.is(zn, -0) && zn >= 0;
-      const projRadius = ((radius * r_plane) / (r_total + (znIsAbove ? height : -height))) * MARKER_INSET;
+      const isAbove = isNonNegativeSide(height);
+      const projRadius = (radius * r_plane) / (r_total + Math.abs(height));
       const angle = Math.atan2(planeY, planeX);
       const px = centerX + projRadius * Math.cos(angle);
       const py = centerY - projRadius * Math.sin(angle);
 
-      return { px, py, isAbove: znIsAbove };
+      return { px, py, isAbove };
     };
 
     const drawCross = (px, py, size = 10, color = '#ff0000', lineWidth = 4, fill = null) => {
@@ -603,7 +614,7 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
     // individually above — drawing the operation's orbit here too would
     // re-plot the same (stale, pre-animation) point a second time.
     if (!stepMode && op && effectivePoint) {
-      const previewPoints = generateOrbitPoints(effectivePoint, op, selectedOperation);
+      const previewPoints = generateOrbitPoints(effectivePoint, op);
       drawGroupedOrbitPoints(previewPoints.map(projectPoint));
     }
   }, [selectedOperation, startPoint, savedAtoms, previewAtom, projectionZoom, effectivePoint, stepMode]);
@@ -632,38 +643,6 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
 
     drawProjection();
   }, [drawProjection]);
-
-  // Helper function to generate orbit points
-  const generateOrbitPoints = (startPoint, operation, operationKey) => {
-    const points = [startPoint];
-
-    if (operation.order === 1) {
-      return points; // Identity only
-    }
-
-    let currentPoint = startPoint;
-    for (let i = 1; i < operation.order; i++) {
-      currentPoint = operation.transform(...currentPoint);
-      points.push(currentPoint);
-    }
-
-    // 2̄//Oz and 6̄ are explicitly exempted from dedup — see the matching
-    // note in AppShell.jsx's generateOrbitPoints for why. 6̄'s default
-    // starting point sits exactly on the equatorial plane (z=0), where its
-    // above/below pair at each of the 3 angles differ only by the sign of
-    // zero (JS: 0 * -1 === -0) — Math.abs() below would otherwise treat
-    // +0 and -0 as the same point and silently drop one of every pair.
-    if (operationKey === '2̄//Oz' || operationKey === '6̄') return points;
-
-    // Remove duplicates
-    return points.filter((point, index, arr) => {
-      return !arr.slice(0, index).some(p =>
-        Math.abs(p[0] - point[0]) < 1e-6 &&
-        Math.abs(p[1] - point[1]) < 1e-6 &&
-        Math.abs(p[2] - point[2]) < 1e-6
-      );
-    });
-  };
 
   useEffect(() => {
     drawProjection();
@@ -700,14 +679,17 @@ export function StereographicProjection({ t, selectedOperation, operationsLog, s
       <div ref={containerRef} style={{width:'100%', flex:1, minHeight:0, display:'flex', justifyContent:'center', alignItems:'center', position:'relative'}}>
       <canvas
         id="stereo-canvas"
+        role="img"
+        aria-label={`${t('labelStereographicProjection')}: ${selectedOperation}`}
         ref={canvasRef}
         width={400}
         height={400}
         style={{border:'1px solid var(--border)', borderRadius:4, background:'white', width:'100%', height:'100%', maxWidth:'100%', maxHeight:'100%'}}
       />
       </div>
-      <div style={{marginTop:8, fontSize:'11px', color:'var(--dim)', flexShrink:0}}>
+      <div style={{marginTop:8, fontSize:'12px', lineHeight:1.5, color:'var(--dim)', flexShrink:0}}>
         <div>{t('captionAboveBelow')}</div>
+        <div>{t('captionTetragonal')}</div>
       </div>
     </div>
   );
