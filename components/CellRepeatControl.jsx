@@ -1,5 +1,7 @@
 'use client'
 
+import NumberField from './NumberField'
+
 // Shared control for picking supercell repeat counts along the three
 // lattice axes. Defaults to the identical NxNxN presets (matching prior
 // behavior); "Custom" reveals three independent a/b/c number inputs so
@@ -20,20 +22,20 @@ export default function CellRepeatControl({
             {['x','y','z'].map((axis, i) => (
               <div key={axis} style={{flex:1, display:'flex', alignItems:'center', gap:4}}>
                 <span style={{fontSize:'11px', color:'var(--dim)'}}>{['a','b','c'][i]}</span>
-                <input
-                  type="number"
-                  min="1"
+                <NumberField
+                  className="small-input"
+                  aria-label={`${label} ${['a','b','c'][i]}`}
+                  min={1}
                   max={maxReps}
                   value={cellSize[axis]}
-                  onChange={e => onAxisChange(axis, e.target.value)}
-                  style={{width:'100%', padding:'4px', border:'1px solid var(--border)', borderRadius:'4px', fontSize:'12px'}}
+                  onCommit={n => onAxisChange(axis, n)}
                 />
               </div>
             ))}
           </div>
           <button
             onClick={() => onModeChange('preset')}
-            style={{width:'100%', padding:'4px', fontSize:'10px', color:'var(--dim)', background:'transparent', border:'none', cursor:'pointer', textDecoration:'underline'}}
+            className="link-btn"
           >
             {t('btnUseCellPreset')}
           </button>
@@ -45,6 +47,7 @@ export default function CellRepeatControl({
               <button
                 key={n}
                 className={`mode-btn${cellSize.x===n && cellSize.y===n && cellSize.z===n ? ' active' : ''}`}
+                aria-pressed={cellSize.x===n && cellSize.y===n && cellSize.z===n}
                 onClick={() => onPreset(n)}
               >
                 {n}×{n}×{n}
@@ -53,7 +56,7 @@ export default function CellRepeatControl({
           </div>
           <button
             onClick={() => onModeChange('custom')}
-            style={{width:'100%', padding:'4px', fontSize:'10px', color:'var(--dim)', background:'transparent', border:'none', cursor:'pointer', textDecoration:'underline'}}
+            className="link-btn"
           >
             {t('btnCustomCells')}
           </button>

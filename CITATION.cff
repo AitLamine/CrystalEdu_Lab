@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use CrystalEdu Lab in teaching material or in a publication, please cite it as below."
+title: "CrystalEdu Lab"
+type: software
+authors:
+  - given-names: Lahcen
+    family-names: Ait Lamine
+version: 2.1.0
+date-released: 2026-12-29
+url: "https://crystaledu.vercel.app"
+repository-code: "https://github.com/AitLamine/CrystalEdu_Lab"

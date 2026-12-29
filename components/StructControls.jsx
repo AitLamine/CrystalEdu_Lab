@@ -1,15 +1,19 @@
 'use client'
-import { STRUCTS, CUBIC_STRUCT_KEYS } from '@/lib/structs';
+import Link from 'next/link';
+import { STRUCTS, CUBIC_STRUCT_KEYS, HEX_PRISM_KEYS } from '@/lib/structs';
 import { STRUCT_NAME_KEY } from '@/lib/translations';
+import { structPath } from '@/lib/structPages';
 import CellRepeatControl from './CellRepeatControl';
 
 export default function StructControls({
-  t, structKey, cellSize, cellSizeMode, showBonds, renderMode,
+  t, lang, structKey, hexPrism, onHexPrism, cellSize, cellSizeMode, showBonds, renderMode,
   onStructChange, onCellSize, onCellSizeModeChange, onCellAxisChange, onBonds, onRenderMode,
   structInfo,
 }) {
   const infoRows = structInfo?.rows || [];
   const legendEntries = structInfo?.legend || [];
+  const canPrism = HEX_PRISM_KEYS.includes(structKey);
+  const showsPrism = canPrism && hexPrism;
 
   const formatColor = (c) => {
     if (!c && c !== 0) return '#000';
@@ -32,8 +36,9 @@ export default function StructControls({
   const remainingKeys = Object.keys(STRUCTS).filter(key => !Object.values(groups).flat().includes(key));
   return (
     <div id="ctrl-struct" className="controls active">
-      <span className="ctrl-label">{t('labelStructure')}</span>
-      <select value={structKey} onChange={e => onStructChange(e.target.value)}>
+      <p className="tab-tip">{t(showsPrism ? 'tipPrism' : 'tipStruct')}</p>
+      <label className="ctrl-label" htmlFor="sel-struct">{t('labelStructure')}</label>
+      <select id="sel-struct" value={structKey} onChange={e => onStructChange(e.target.value)}>
         {Object.entries(groups).map(([groupKey, keys]) => (
           <optgroup key={groupKey} label={t(groupKey)}>
             {keys.map(key => (
@@ -50,30 +55,42 @@ export default function StructControls({
         )}
       </select>
 
-      <CellRepeatControl
-        t={t}
-        label={t('labelSupercell')}
-        cellSize={cellSize}
-        cellSizeMode={cellSizeMode}
-        onPreset={onCellSize}
-        onModeChange={onCellSizeModeChange}
-        onAxisChange={onCellAxisChange}
-      />
+      {canPrism && (
+        <>
+          <span className="ctrl-label">{t('labelHexCell')}</span>
+          <div className="mode-toggle">
+            <button className={`mode-btn${!hexPrism?' active':''}`} aria-pressed={!hexPrism} onClick={() => onHexPrism(false)}>{t('hexOneCell')}</button>
+            <button className={`mode-btn${hexPrism?' active':''}`} aria-pressed={hexPrism} onClick={() => onHexPrism(true)}>{t('hexPrism')}</button>
+          </div>
+        </>
+      )}
+
+      {!showsPrism && (
+        <CellRepeatControl
+          t={t}
+          label={t('labelSupercell')}
+          cellSize={cellSize}
+          cellSizeMode={cellSizeMode}
+          onPreset={onCellSize}
+          onModeChange={onCellSizeModeChange}
+          onAxisChange={onCellAxisChange}
+        />
+      )}
 
       {CUBIC_STRUCT_KEYS.includes(structKey) && (
         <>
           <span className="ctrl-label">{t('labelBonds')}</span>
           <div className="mode-toggle">
-            <button className={`mode-btn${showBonds?' active':''}`} onClick={() => onBonds(true)}>{t('bondsOn')}</button>
-            <button className={`mode-btn${!showBonds?' active':''}`} onClick={() => onBonds(false)}>{t('bondsOff')}</button>
+            <button className={`mode-btn${showBonds?' active':''}`} aria-pressed={showBonds} onClick={() => onBonds(true)}>{t('bondsOn')}</button>
+            <button className={`mode-btn${!showBonds?' active':''}`} aria-pressed={!showBonds} onClick={() => onBonds(false)}>{t('bondsOff')}</button>
           </div>
         </>
       )}
 
       <span className="ctrl-label">{t('labelRenderMode')}</span>
       <div className="mode-toggle">
-        <button className={`mode-btn${renderMode==='bs'?' active':''}`} onClick={() => onRenderMode('bs')}>{t('modeBallStick')}</button>
-        <button className={`mode-btn${renderMode==='cpk'?' active':''}`} onClick={() => onRenderMode('cpk')}>{t('modeCPK')}</button>
+        <button className={`mode-btn${renderMode==='bs'?' active':''}`} aria-pressed={renderMode==='bs'} onClick={() => onRenderMode('bs')}>{t('modeBallStick')}</button>
+        <button className={`mode-btn${renderMode==='cpk'?' active':''}`} aria-pressed={renderMode==='cpk'} onClick={() => onRenderMode('cpk')}>{t('modeCPK')}</button>
       </div>
 
       {infoRows.length > 0 && (
@@ -82,12 +99,14 @@ export default function StructControls({
             <tbody>
               {infoRows.map(([label, value]) => (
                 <tr key={label}>
-                  <td style={{ padding: '3px 4px', fontWeight: 600, width: '40%' }}>{label}</td>
+                  <th scope="row" style={{ padding: '3px 4px', fontWeight: 600, width: '40%', textAlign: 'left', verticalAlign: 'top' }}>{label}</th>
                   <td style={{ padding: '3px 4px' }}>{value}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {structInfo.notes.map(n => <p key={n} className="info-note">{n}</p>)}
+          <p className="info-note"><Link className="text-link" href={structPath(structKey, lang)} prefetch={false}>{t('linkDataSheet')}</Link></p>
         </div>
       )}
       {legendEntries.length > 0 && (
@@ -95,7 +114,7 @@ export default function StructControls({
           {legendEntries.map(([label, color]) => (
             <div key={label} style={{ display: 'flex', alignItems: 'center', marginBottom: 3 }}>
               <span style={{ width: 12, height: 12, borderRadius: '50%', background: formatColor(color), display: 'inline-block', marginRight: 6, border: '1px solid var(--border)' }} />
-              <span style={{ fontSize: '0.85rem' }}>{label}</span>
+              <span style={{ fontSize: '0.8rem' }}>{label}</span>
             </div>
           ))}
         </div>

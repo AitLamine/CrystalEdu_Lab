@@ -3,17 +3,11 @@
 import { Fragment } from 'react'
 import OverbarNumber from './OverbarNumber'
 import CellRepeatControl from './CellRepeatControl'
+import NumberField from './NumberField'
+import { DIR_PRESETS, PLANE_PRESETS, INDEX_LIMIT, MILLER_LATTICES } from '@/lib/miller'
+import { STRUCT_NAME_KEY } from '@/lib/translations'
 
-const DIR_PRESETS = [
-  {uvw:[1,0,0]},{uvw:[0,1,0]},{uvw:[0,0,1]},{uvw:[1,1,0]},
-  {uvw:[1,0,1]},{uvw:[0,1,1]},{uvw:[1,1,1]},{uvw:[-1,1,0]},
-  {uvw:[2,1,0]},{uvw:[1,2,1]}
-]
-const PLANE_PRESETS = [
-  {hkl:[1,0,0]},{hkl:[0,1,0]},{hkl:[0,0,1]},{hkl:[1,1,0]},
-  {hkl:[1,0,1]},{hkl:[0,1,1]},{hkl:[1,1,1]},{hkl:[1,1,2]},
-  {hkl:[2,1,0]},{hkl:[-1,1,0]}
-]
+const CORNERS = ['0,0,0','1,0,0','0,1,0','0,0,1','1,1,0','1,0,1','0,1,1','1,1,1']
 
 function IdxList({ values }) {
   return values.map((n, i) => (
@@ -21,128 +15,136 @@ function IdxList({ values }) {
   ))
 }
 
+function Bracketed({ open, close, idx, after }) {
+  return <><span style={{ whiteSpace: 'nowrap' }}>{open}<IdxList values={idx} />{close}</span>{after}</>
+}
+
+// The {idx} token of a note is replaced by indices with a real overbar.
+function Note({ text, idx }) {
+  if (!idx) return text
+  const [before, after] = text.split('{idx}')
+  return <>{before}<IdxList values={idx} />{after}</>
+}
+
+// Three index fields and the ready-made choices, for [uvw] and for (hkl).
+function IndexPicker({ label, names, values, presets, open, close, onChange }) {
+  return (
+    <div>
+      <span className="ctrl-label" style={{ textTransform: 'none' }}>{label}</span>
+      <div className="idx-row">
+        {names.map((name, i) => (
+          <Fragment key={name}>
+            <label className="idx-label" htmlFor={`idx-${name}`}>{name}</label>
+            <NumberField
+              id={`idx-${name}`}
+              className="idx-input"
+              min={-INDEX_LIMIT}
+              max={INDEX_LIMIT}
+              value={values[i]}
+              onCommit={n => onChange(values.map((v, j) => (j === i ? n : v)))}
+            />
+          </Fragment>
+        ))}
+      </div>
+      <div className="presets">
+        {presets.map(p => {
+          const selected = p.every((n, i) => n === values[i])
+          return (
+            <button key={p.join()} className={`chip${selected ? ' sel' : ''}`} aria-pressed={selected} onClick={() => onChange(p)}>
+              <Bracketed open={open} close={close} idx={p} />
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export default function MillerControls({
-  t, millerSub, millerCells, cellSizeMode, millerOrigin, originMode,
-  millerU, millerV, millerW,
-  millerH, millerK, millerL,
-  onSubTab, onCells, onCellSizeModeChange, onCellAxisChange, onOrigin,
-  onOriginModeChange, onOriginAxisChange,
-  onUVW, onHKL,
-  infoDir, noteDir, infoPlane, notePlane,
+  t, lattice, onLattice, millerSub, onSubTab,
+  cellSize, cellSizeMode, onCells, onCellSizeModeChange, onCellAxisChange,
+  millerOrigin, originMode, onOrigin, onOriginModeChange, onOriginAxisChange,
+  direction, onDirection, plane, onPlane, family, onFamily, info,
 }) {
   return (
     <div id="ctrl-miller" className="controls active">
+      <p className="tab-tip">{t('tipMiller')}</p>
       <div className="sub-tabs">
-        <button className={`sub-tab${millerSub==='dir'?' active':''}`} onClick={() => onSubTab('dir')}>{t('millerDirTab')}</button>
-        <button className={`sub-tab${millerSub==='plane'?' active':''}`} onClick={() => onSubTab('plane')}>{t('millerPlaneTab')}</button>
+        <button className={`sub-tab${millerSub==='dir'?' active':''}`} aria-pressed={millerSub==='dir'} onClick={() => onSubTab('dir')}>{t('millerDirTab')}</button>
+        <button className={`sub-tab${millerSub==='plane'?' active':''}`} aria-pressed={millerSub==='plane'} onClick={() => onSubTab('plane')}>{t('millerPlaneTab')}</button>
       </div>
+
+      {millerSub === 'dir' ? (
+        <IndexPicker label={t('labelDirIdx')} names={['u','v','w']} values={direction} presets={DIR_PRESETS} open="[" close="]" onChange={onDirection} />
+      ) : (
+        <>
+          <IndexPicker label={t('labelPlaneIdx')} names={['h','k','l']} values={plane} presets={PLANE_PRESETS} open="(" close=")" onChange={onPlane} />
+          <span className="ctrl-label">{t('labelPlanesShown')}</span>
+          <div className="mode-toggle">
+            <button className={`mode-btn${!family?' active':''}`} aria-pressed={!family} onClick={() => onFamily(false)}>{t('planeOne')}</button>
+            <button className={`mode-btn${family?' active':''}`} aria-pressed={family} onClick={() => onFamily(true)}>{t('planeFamily')}</button>
+          </div>
+        </>
+      )}
+
+      <div className="miller-display" role="status">
+        {info.title && <div className="title"><Bracketed {...info.title} /></div>}
+        {info.rows?.map(([label, value]) => (
+          <div key={label} className="miller-row">
+            <span>{label}</span>
+            <span className="val">{typeof value === 'string' ? value : <Bracketed {...value} />}</span>
+          </div>
+        ))}
+        {info.notes.map(note => <p key={note.text} className="miller-note"><Note {...note} /></p>)}
+      </div>
+
+      <label className="ctrl-label" htmlFor="sel-lattice">{t('labelLattice')}</label>
+      <select id="sel-lattice" value={lattice} onChange={e => onLattice(e.target.value)}>
+        {Object.entries(MILLER_LATTICES).map(([group, keys]) => (
+          <optgroup key={group} label={t(group).replace(/ \(\d\)/, '')}>
+            {keys.map(key => <option key={key} value={key}>{t(STRUCT_NAME_KEY[key])}</option>)}
+          </optgroup>
+        ))}
+      </select>
 
       <CellRepeatControl
         t={t}
         label={t('labelCellRep')}
-        cellSize={millerCells}
+        cellSize={cellSize}
         cellSizeMode={cellSizeMode}
         onPreset={onCells}
         onModeChange={onCellSizeModeChange}
         onAxisChange={onCellAxisChange}
       />
 
-      <span className="ctrl-label">{t('labelOriginCorner')}</span>
+      <span className="ctrl-label" id="lbl-origin">{t('labelOriginCorner')}</span>
       {originMode === 'custom' ? (
         <div style={{marginBottom:8}}>
           <div style={{display:'flex', gap:4, marginBottom:6}}>
             {['a','b','c'].map((lbl, i) => (
               <div key={lbl} style={{flex:1, display:'flex', alignItems:'center', gap:4}}>
-                <span style={{fontSize:'11px', color:'var(--dim)'}}>{lbl}</span>
-                <input
-                  type="number"
-                  step="0.01"
+                <span style={{fontSize:'12px', color:'var(--dim)'}}>{lbl}</span>
+                <NumberField
+                  className="small-input"
+                  aria-label={`${t('labelOriginCorner')} ${lbl}`}
+                  integer={false}
+                  step={0.01}
+                  min={-5}
+                  max={5}
                   value={millerOrigin[i]}
-                  onChange={e => onOriginAxisChange(i, e.target.value)}
-                  style={{width:'100%', padding:'4px', border:'1px solid var(--border)', borderRadius:'4px', fontSize:'12px'}}
+                  onCommit={n => onOriginAxisChange(i, n)}
                 />
               </div>
             ))}
           </div>
-          <button
-            onClick={() => onOriginModeChange('preset')}
-            style={{width:'100%', padding:'4px', fontSize:'10px', color:'var(--dim)', background:'transparent', border:'none', cursor:'pointer', textDecoration:'underline'}}
-          >
-            {t('btnUseOriginPreset')}
-          </button>
+          <button className="link-btn" onClick={() => onOriginModeChange('preset')}>{t('btnUseOriginPreset')}</button>
         </div>
       ) : (
         <div style={{marginBottom:8}}>
-          <select value={millerOrigin.join(',')} onChange={e => onOrigin(e.target.value)} style={{ marginBottom: 4, width:'100%' }}>
-            <option value="0,0,0">{t('origin000')}</option>
-            <option value="1,0,0">[1 0 0]</option>
-            <option value="0,1,0">[0 1 0]</option>
-            <option value="0,0,1">[0 0 1]</option>
-            <option value="1,1,0">[1 1 0]</option>
-            <option value="1,0,1">[1 0 1]</option>
-            <option value="0,1,1">[0 1 1]</option>
-            <option value="1,1,1">[1 1 1]</option>
+          <select aria-labelledby="lbl-origin" value={millerOrigin.join(',')} onChange={e => onOrigin(e.target.value)}>
+            {CORNERS.map((c, i) => <option key={c} value={c}>{i === 0 ? t('origin000') : `[${c.replaceAll(',', ' ')}]`}</option>)}
           </select>
-          <button
-            onClick={() => onOriginModeChange('custom')}
-            style={{width:'100%', padding:'4px', fontSize:'10px', color:'var(--dim)', background:'transparent', border:'none', cursor:'pointer', textDecoration:'underline'}}
-          >
-            {t('btnCustomOrigin')}
-          </button>
-        </div>
-      )}
-
-      {millerSub === 'dir' && (
-        <div>
-          <span className="ctrl-label">{t('labelDirIdx')}</span>
-          <div className="idx-row">
-            <label className="idx-label">u</label>
-            <input className="idx-input" type="number" value={millerU} min="-4" max="4"
-              onChange={e => onUVW('u', e.target.value)} />
-            <label className="idx-label">v</label>
-            <input className="idx-input" type="number" value={millerV} min="-4" max="4"
-              onChange={e => onUVW('v', e.target.value)} />
-            <label className="idx-label">w</label>
-            <input className="idx-input" type="number" value={millerW} min="-4" max="4"
-              onChange={e => onUVW('w', e.target.value)} />
-          </div>
-          <div className="presets">
-            {DIR_PRESETS.map((p, i) => (
-              <div key={i} className={`chip${millerU==p.uvw[0]&&millerV==p.uvw[1]&&millerW==p.uvw[2]?' sel':''}`}
-                onClick={() => onUVW('preset', p.uvw)}>
-                [<IdxList values={p.uvw} />]
-              </div>
-            ))}
-          </div>
-          {infoDir && <div className="miller-display" dangerouslySetInnerHTML={{ __html: infoDir }} />}
-          {noteDir && <div className="miller-note">{noteDir}</div>}
-        </div>
-      )}
-
-      {millerSub === 'plane' && (
-        <div>
-          <span className="ctrl-label">{t('labelPlaneIdx')}</span>
-          <div className="idx-row">
-            <label className="idx-label">h</label>
-            <input className="idx-input" type="number" value={millerH} min="-4" max="4"
-              onChange={e => onHKL('h', e.target.value)} />
-            <label className="idx-label">k</label>
-            <input className="idx-input" type="number" value={millerK} min="-4" max="4"
-              onChange={e => onHKL('k', e.target.value)} />
-            <label className="idx-label">l</label>
-            <input className="idx-input" type="number" value={millerL} min="-4" max="4"
-              onChange={e => onHKL('l', e.target.value)} />
-          </div>
-          <div className="presets">
-            {PLANE_PRESETS.map((p, i) => (
-              <div key={i} className={`chip${millerH==p.hkl[0]&&millerK==p.hkl[1]&&millerL==p.hkl[2]?' sel':''}`}
-                onClick={() => onHKL('preset', p.hkl)}>
-                (<IdxList values={p.hkl} />)
-              </div>
-            ))}
-          </div>
-          {infoPlane && <div className="miller-display" dangerouslySetInnerHTML={{ __html: infoPlane }} />}
-          {notePlane && <div className="miller-note">{notePlane}</div>}
+          <button className="link-btn" onClick={() => onOriginModeChange('custom')}>{t('btnCustomOrigin')}</button>
         </div>
       )}
     </div>

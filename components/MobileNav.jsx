@@ -2,7 +2,7 @@
 
 export default function MobileNav({ activeTab, onTab, t, onOpenDrawer }) {
   const tabs = [
-    { id: 'struct',   icon: '⬡', label: t('tabStruct').split(' ')[0] },
+    { id: 'struct',   icon: '⬡', label: t('tabStructShort') },
     { id: 'miller',   icon: '⊞', label: t('tabMillerShort') },
     { id: 'symmetry', icon: '⚛', label: t('tabSymmetry') },
     { id: 'gallery',  icon: '⊟', label: t('tabGalleryShort') },
@@ -15,6 +15,7 @@ export default function MobileNav({ activeTab, onTab, t, onOpenDrawer }) {
         <button
           key={tab.id}
           className={`mobile-nav-btn${activeTab === tab.id ? ' active' : ''}`}
+          aria-current={activeTab === tab.id ? 'page' : undefined}
           onClick={() => {
             if (tab.id === 'controls') {
               onOpenDrawer()
@@ -23,7 +24,7 @@ export default function MobileNav({ activeTab, onTab, t, onOpenDrawer }) {
             }
           }}
         >
-          <span className="icon">{tab.icon}</span>
+          <span className="icon" aria-hidden="true">{tab.icon}</span>
           {tab.label}
         </button>
       ))}

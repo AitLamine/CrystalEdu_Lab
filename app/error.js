@@ -1,53 +1,25 @@
 'use client'
 
-export default function Error({
-  error,
-  reset,
-}) {
+import { useEffect, useState } from 'react'
+
+const TEXT = {
+  en: { title: 'Something went wrong', body: 'The application could not be displayed. Your settings are kept.', again: 'Try again' },
+  fr: { title: 'Une erreur est survenue', body: 'L’application n’a pas pu s’afficher. Vos réglages sont conservés.', again: 'Réessayer' },
+}
+
+export default function Error({ error, reset }) {
+  const [lang, setLang] = useState('en')
+  useEffect(() => {
+    console.error(error)
+    try { if (JSON.parse(localStorage.getItem('crystaledu_prefs'))?.lang === 'fr') setLang('fr') } catch { /* default language */ }
+  }, [error])
+  const x = TEXT[lang]
   return (
-    <div style={{
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      height: '100vh',
-      padding: '20px',
-      fontFamily: 'Arial, sans-serif'
-    }}>
-      <h1 style={{ color: '#e74c3c', marginBottom: '20px' }}>
-        Something went wrong!
-      </h1>
-      <p style={{ color: '#666', marginBottom: '20px', textAlign: 'center' }}>
-        An error occurred while loading the application.
-      </p>
-      <button
-        onClick={() => reset()}
-        style={{
-          padding: '10px 20px',
-          backgroundColor: '#3498db',
-          color: 'white',
-          border: 'none',
-          borderRadius: '5px',
-          cursor: 'pointer',
-          fontSize: '16px'
-        }}
-      >
-        Try again
-      </button>
-      <details style={{ marginTop: '20px', color: '#666' }}>
-        <summary style={{ cursor: 'pointer' }}>Error details</summary>
-        <pre style={{
-          backgroundColor: '#f8f8f8',
-          padding: '10px',
-          borderRadius: '5px',
-          marginTop: '10px',
-          fontSize: '12px',
-          overflow: 'auto',
-          maxWidth: '600px'
-        }}>
-          {error?.message || 'Unknown error'}
-        </pre>
-      </details>
-    </div>
+    <main className="doc" lang={lang} role="alert">
+      <h1>{x.title}</h1>
+      <p>{x.body}</p>
+      <p><button className="doc-button" onClick={() => reset()}>{x.again}</button></p>
+      <pre className="doc-small">{error?.message}</pre>
+    </main>
   )
 }

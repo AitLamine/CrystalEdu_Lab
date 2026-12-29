@@ -1,27 +1,48 @@
-@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;700&display=swap');
-
+/* Colours: every text colour below has a contrast of at least 4.5 on --bg,
+   --panel and --card, in both themes. --accent is for borders and fills only;
+   use --accent-text for text. */
 :root {
+  --font-body: var(--font-exo), 'Exo 2', sans-serif;
+  --font-mono: var(--font-share-tech), 'Share Tech Mono', monospace;
   --bg:      #07071a;
   --panel:   #0d0d24;
   --card:    #13133a;
   --border:  #252560;
   --accent:  #6c63ff;
+  --accent-text: #9a93ff;
   --accent2: #00d4ff;
   --green:   #00ff9d;
   --text:    #d0d0f0;
-  --dim:     #5060a0;
+  --dim:     #8090cc;
+  --active-text: #ffffff;
+  --error:   #ff8a8a;
+  --axis-x:  #ff6b6b;
+  --axis-y:  #33dd33;
+  --axis-z:  #4da6ff;
+  --bar:     linear-gradient(90deg, #0d0d30 0%, #0a0a22 100%);
+  --overlay: rgba(13,13,36,0.82);
+  color-scheme: dark;
 }
 
 html[data-theme='light'] {
   --bg:      #f5f7ff;
   --panel:   #ffffff;
   --card:    #f0f3ff;
-  --border:  #d8ddf2;
+  --border:  #c9d0ec;
   --accent:  #5a6bff;
-  --accent2: #1188ff;
-  --green:   #00a973;
+  --accent-text: #4353e0;
+  --accent2: #0a62b8;
+  --green:   #00734e;
   --text:    #1a2a4f;
-  --dim:     #5d6f95;
+  --dim:     #4d5d82;
+  --active-text: #1a2a4f;
+  --error:   #b3261e;
+  --axis-x:  #c62828;
+  --axis-y:  #1b7a1b;
+  --axis-z:  #1565c0;
+  --bar:     #ffffff;
+  --overlay: rgba(255,255,255,0.88);
+  color-scheme: light;
 }
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -30,7 +51,7 @@ html, body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: 'Exo 2', sans-serif;
+  font-family: var(--font-body);
 }
 
 /* ── Scrollbar ── */
@@ -43,19 +64,11 @@ html, body {
   outline-offset: 2px;
 }
 
-/* ── Layout ── */
-.app-shell {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  overflow: hidden;
-}
-
 /* ── Header ── */
 .header {
   height: 46px;
   flex-shrink: 0;
-  background: linear-gradient(90deg, #0d0d30 0%, #0a0a22 100%);
+  background: var(--bar);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -64,7 +77,7 @@ html, body {
   z-index: 30;
 }
 .header h1 {
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 1rem;
   color: var(--accent2);
   letter-spacing: 3px;
@@ -77,71 +90,7 @@ html, body {
   flex-shrink: 0;
 }
 
-/* ── Main area ── */
-.main-area {
-  display: flex;
-  flex: 1;
-  overflow: hidden;
-  position: relative;
-}
-
-/* ── Sidebar ── */
-.sidebar {
-  width: 272px;
-  flex-shrink: 0;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  transition: width 0.25s ease, opacity 0.25s ease, min-width 0.25s ease;
-  position: relative;
-  z-index: 20;
-}
-.sidebar.collapsed {
-  width: 0;
-  min-width: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-/* ── Sidebar toggle tab ── */
-.sidebar-tab {
-  position: absolute;
-  top: 50%;
-  left: 272px;
-  transform: translateY(-50%);
-  z-index: 25;
-  width: 20px;
-  height: 56px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-left: none;
-  border-radius: 0 6px 6px 0;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: left 0.25s ease, background 0.2s, border-color 0.2s;
-  color: var(--dim);
-  font-size: 0.7rem;
-}
-.sidebar-tab:hover {
-  background: var(--card);
-  border-color: var(--accent);
-  color: var(--accent2);
-}
-.sidebar-tab.collapsed-tab { left: 0; }
-.sidebar-tab svg { transition: transform 0.25s ease; }
-.sidebar-tab.collapsed-tab svg { transform: rotate(180deg); }
-
 /* ── Tab nav ── */
-.tab-nav {
-  display: flex;
-  flex-direction: column;
-  border-bottom: 1px solid var(--border);
-}
 .tab-btn {
   background: transparent;
   color: var(--dim);
@@ -150,7 +99,7 @@ html, body {
   padding: 13px 16px;
   text-align: left;
   cursor: pointer;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -160,7 +109,7 @@ html, body {
 .tab-btn:hover { background: rgba(108,99,255,0.08); color: var(--text); }
 .tab-btn.active {
   background: rgba(108,99,255,0.14);
-  color: white;
+  color: var(--active-text);
   border-left-color: var(--accent);
 }
 
@@ -169,8 +118,8 @@ html, body {
 .controls.active { display: block; }
 
 .ctrl-label {
-  font-size: 0.68rem;
-  color: var(--accent);
+  font-size: 0.7rem;
+  color: var(--accent-text);
   letter-spacing: 1.5px;
   text-transform: uppercase;
   margin-bottom: 5px;
@@ -185,7 +134,7 @@ select {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 3px;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.8rem;
   cursor: pointer;
   appearance: none;
@@ -205,16 +154,18 @@ select:focus { outline: none; border-color: var(--accent); }
   font-size: 0.72rem;
   cursor: pointer;
   transition: 0.2s;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   overflow-wrap: break-word;
   word-break: break-word;
   hyphens: auto;
 }
 .mode-btn.active {
   background: rgba(108,99,255,0.2);
-  color: white;
+  color: var(--active-text);
   border-color: var(--accent);
 }
+
+.mode-btn:disabled { opacity: 0.5; cursor: default; }
 
 .btn-action {
   width: 100%;
@@ -225,7 +176,7 @@ select:focus { outline: none; border-color: var(--accent); }
   cursor: pointer;
   font-size: 0.72rem;
   margin-top: 8px;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   letter-spacing: 1px;
   transition: 0.2s;
   text-transform: uppercase;
@@ -242,7 +193,7 @@ select:focus { outline: none; border-color: var(--accent); }
   flex-shrink: 0;
   line-height: 1;
 }
-.btn-action:hover { border-color: var(--accent); color: var(--accent); }
+.btn-action:hover { border-color: var(--accent); color: var(--accent-text); }
 .btn-action.on { border-color: var(--green); color: var(--green); }
 
 /* ── Info card ── */
@@ -259,20 +210,13 @@ select:focus { outline: none; border-color: var(--accent); }
   color: var(--accent2);
   font-size: 0.95rem;
   margin-bottom: 6px;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
 }
 .info-card hr { border: 0; border-top: 1px solid var(--border); margin: 8px 0; }
-.info-row { display: flex; justify-content: space-between; gap: 8px; }
-.info-row span:last-child {
-  color: var(--accent2);
-  font-family: 'Share Tech Mono', monospace;
-  text-align: right;
-}
-.info-note { font-size: 0.72rem; color: var(--dim); margin-top: 6px; font-style: italic; }
+.info-note { font-size: 0.78rem; color: var(--text); margin: 7px 4px 0; line-height: 1.45; }
 
 /* ── Legend ── */
 .legend { margin-top: 12px; }
-.legend-item { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; margin-bottom: 5px; }
 .dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
 
 /* ── Miller sub-tabs ── */
@@ -280,19 +224,19 @@ select:focus { outline: none; border-color: var(--accent); }
 .sub-tab {
   flex: 1;
   padding: 8px 4px;
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--dim);
   cursor: pointer;
   text-align: center;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   letter-spacing: 0.5px;
   transition: 0.2s;
 }
 .sub-tab.active {
   background: var(--card);
-  color: white;
+  color: var(--active-text);
   border-bottom: 2px solid var(--accent);
 }
 
@@ -306,7 +250,7 @@ select:focus { outline: none; border-color: var(--accent); }
   color: var(--accent2);
   border: 1px solid var(--border);
   border-radius: 3px;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.95rem;
   text-align: center;
 }
@@ -322,11 +266,11 @@ select:focus { outline: none; border-color: var(--accent); }
   font-size: 0.72rem;
   border-radius: 2px;
   cursor: pointer;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   transition: 0.2s;
 }
-.chip:hover { border-color: var(--accent); color: var(--accent); }
-.chip.sel { background: rgba(108,99,255,0.25); border-color: var(--accent); color: white; }
+.chip:hover { border-color: var(--accent); color: var(--accent-text); }
+.chip.sel { background: rgba(108,99,255,0.25); border-color: var(--accent); color: var(--active-text); }
 
 .miller-display {
   background: var(--card);
@@ -334,52 +278,30 @@ select:focus { outline: none; border-color: var(--accent); }
   border-left: 3px solid var(--accent2);
   padding: 11px;
   margin-top: 14px;
-  font-family: 'Share Tech Mono', monospace;
   font-size: 0.82rem;
-  line-height: 1.8;
+  line-height: 1.5;
 }
-.miller-display .title { color: var(--accent2); font-size: 1.05rem; }
+.miller-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.miller-row .val { text-align: right; font-family: var(--font-mono); }
+.miller-display .title { color: var(--accent2); font-size: 1.15rem; font-family: var(--font-mono); margin-bottom: 4px; }
 .miller-display .val { color: var(--green); }
-.miller-note { font-size: 0.72rem; color: var(--dim); margin-top: 10px; line-height: 1.5; }
-
-/* ── Viewport ── */
-.viewport {
-  flex: 1;
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.viewport canvas {
-  position: absolute;
-  top: 0; left: 0;
-  width: 100% !important;
-  height: 100% !important;
-}
+.miller-note { font-size: 0.8rem; color: var(--text); margin-top: 7px; line-height: 1.45; }
 
 /* ── Overlay buttons ── */
-.overlay-btns {
-  position: absolute;
-  top: 10px; right: 10px;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
+
 .ov-btn {
-  background: rgba(13,13,36,0.75);
+  background: var(--overlay);
   border: 1px solid var(--border);
   color: var(--dim);
   padding: 5px 11px;
   cursor: pointer;
   font-size: 0.7rem;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   letter-spacing: 1px;
   transition: 0.2s;
   text-transform: uppercase;
 }
-.ov-btn:hover { border-color: var(--accent); color: var(--accent); }
+.ov-btn:hover { border-color: var(--accent); color: var(--accent-text); }
 .ov-btn.on { border-color: var(--green); color: var(--green); }
 
 /* No white-space: nowrap and a max-width so longer translations (French
@@ -388,50 +310,41 @@ select:focus { outline: none; border-color: var(--accent); }
    overlapping other UI at narrow widths. Each hint is bottom-anchored
    independently, so a wrapped upper hint just grows upward, away from the
    lower one, instead of colliding with it. */
-.hint {
+.hint, .keyboard-hint {
   position: absolute;
-  bottom: 10px;
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
   max-width: 92%;
   text-align: center;
-  font-size: 0.65rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
   color: var(--dim);
-  opacity: 0.6;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   pointer-events: none;
 }
-.keyboard-hint {
-  position: absolute;
-  bottom: 28px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: 92%;
-  text-align: center;
-  font-size: 0.6rem;
-  color: var(--dim);
-  opacity: 0.45;
-  font-family: 'Share Tech Mono', monospace;
-  pointer-events: none;
+.hint { bottom: 8px; }
+.keyboard-hint { bottom: 28px; }
+.for-touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .for-mouse, .keyboard-hint { display: none; }
+  .for-touch { display: inline; }
 }
 
 /* ── Axis labels ── */
 .axis-label {
   position: absolute;
   pointer-events: none;
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.82rem;
   font-weight: bold;
   padding: 1px 5px;
   border-radius: 2px;
-  background: rgba(7,7,26,0.65);
+  background: var(--overlay);
   z-index: 4;
   transform: translate(-50%,-50%);
   display: none;
 }
-.ax-x { color: #ff4444; }
-.ax-y { color: #33dd33; }
-.ax-z { color: #3399ff; }
 
 /* ── Gallery ── */
 .viewport-gallery {
@@ -485,7 +398,7 @@ select:focus { outline: none; border-color: var(--accent); }
   justify-content: flex-start;
 }
 .gallery-label .gname { 
-  font-family: 'Share Tech Mono', monospace; 
+  font-family: var(--font-mono); 
   font-size: 0.78rem; 
   color: var(--accent2);
   font-weight: 600;
@@ -493,7 +406,7 @@ select:focus { outline: none; border-color: var(--accent); }
   line-height: 1.3;
 }
 .gallery-label .gmeta { 
-  font-size: 0.68rem; 
+  font-size: 0.7rem; 
   color: var(--dim); 
   line-height: 1.4;
 }
@@ -502,7 +415,7 @@ select:focus { outline: none; border-color: var(--accent); }
 .app-footer {
   min-height: 36px;
   flex-shrink: 0;
-  background: linear-gradient(90deg, #0d0d30 0%, #0a0a22 100%);
+  background: var(--bar);
   border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -513,7 +426,7 @@ select:focus { outline: none; border-color: var(--accent); }
 /* Just the dev-credit text — wraps onto a second line on its own when
    narrow, independent of the icon/feedback group on the right. */
 .footer-left { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; row-gap: 2px; }
-.footer-dev { font-size: 0.7rem; color: var(--dim); font-family: 'Share Tech Mono', monospace; letter-spacing: 0.5px; }
+.footer-dev { font-size: 0.7rem; color: var(--dim); font-family: var(--font-mono); letter-spacing: 0.5px; }
 .footer-dev strong { color: var(--accent2); font-weight: 600; }
 .footer-dev-link {
   display: inline-flex;
@@ -533,19 +446,19 @@ select:focus { outline: none; border-color: var(--accent); }
 }
 .footer-dev-link:hover,
 .footer-dev-link:focus-visible {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .footer-dev-link:hover strong,
 .footer-dev-link:focus-visible strong {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration-color: var(--accent);
 }
 .footer-dev-link-icon {
-  font-size: 0.65rem;
+  font-size: 0.7rem;
   line-height: 1;
 }
 .footer-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--border); flex-shrink: 0; }
-.footer-version { font-size: 0.65rem; color: var(--dim); font-family: 'Share Tech Mono', monospace; }
+.footer-version { font-size: 0.7rem; color: var(--dim); font-family: var(--font-mono); }
 /* The icon and Feedback button are grouped so they always stay on the
    same row together, right at the edge of the bar — regardless of
    whether .footer-left has wrapped to one or two lines. */
@@ -563,7 +476,7 @@ select:focus { outline: none; border-color: var(--accent); }
   text-decoration: none;
 }
 .footer-github-link:hover {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .footer-feedback-btn {
   flex-shrink: 0;
@@ -573,8 +486,8 @@ select:focus { outline: none; border-color: var(--accent); }
   color: var(--dim);
   padding: 4px 12px;
   cursor: pointer;
-  font-size: 0.68rem;
-  font-family: 'Share Tech Mono', monospace;
+  font-size: 0.7rem;
+  font-family: var(--font-mono);
   letter-spacing: 1px;
   transition: 0.2s;
   text-transform: uppercase;
@@ -582,39 +495,65 @@ select:focus { outline: none; border-color: var(--accent); }
 }
 .footer-feedback-btn:hover {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
-/* ── Feedback Modal ── */
-.feedback-overlay {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: rgba(4,4,18,0.82);
-  backdrop-filter: blur(3px);
-  align-items: center;
-  justify-content: center;
-}
-.feedback-overlay.open { display: flex; }
-.feedback-modal {
+/* ── Dialogs (help, feedback) ── */
+.app-dialog {
+  margin: auto;
   background: var(--panel);
+  color: var(--text);
   border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
   width: 380px;
   max-width: 92vw;
-  padding: 20px;
+  max-height: 88dvh;
+  overflow-y: auto;
   border-radius: 4px;
-  animation: modalIn 0.18s ease;
 }
+.app-dialog.wide { width: 620px; }
+.app-dialog[open] { animation: modalIn 0.18s ease; }
+.app-dialog::backdrop { background: rgba(4,4,18,0.78); }
+.dialog-body { padding: 20px; }
 @keyframes modalIn {
   from { opacity: 0; transform: translateY(12px); }
   to   { opacity: 1; transform: translateY(0); }
 }
+.fm-optional { color: var(--dim); font-size: 0.7rem; text-transform: none; }
+.fm-error { color: var(--error); font-size: 0.78rem; margin-top: 4px; }
+.help-text { font-size: 0.88rem; line-height: 1.55; }
+.help-text h3 { font-size: 0.85rem; color: var(--accent2); margin: 14px 0 4px; font-family: var(--font-mono); }
+.help-text ul { padding-left: 18px; }
+.help-text li { margin-bottom: 3px; }
+.help-cite { background: var(--card); padding: 8px 10px; border-radius: 3px; user-select: all; overflow-wrap: anywhere; }
+
+/* ── Small shared pieces ── */
+.tab-tip { font-size: 0.8rem; line-height: 1.45; color: var(--text); border-left: 3px solid var(--accent2); padding: 2px 0 2px 9px; margin-bottom: 12px; }
+.link-btn { width: 100%; padding: 4px; font-size: 0.72rem; color: var(--dim); background: transparent; border: none; cursor: pointer; text-decoration: underline; font-family: inherit; }
+.link-btn:hover { color: var(--accent-text); }
+.small-input { width: 100%; flex: 1; min-width: 0; padding: 4px; border: 1px solid var(--border); border-radius: 4px; font-size: 0.78rem; background: var(--bg); color: var(--text); }
+.text-link { color: var(--accent2); }
+.narrow-only { display: none; }
+@media (max-width: 480px) { .wide-only { display: none; } .narrow-only { display: inline; } }
+
+/* ── Text pages (structures, error) ── */
+.doc { max-width: 760px; margin: 0 auto; padding: 24px 18px 48px; font-size: 1rem; line-height: 1.6; }
+.doc h1 { font-size: 1.6rem; line-height: 1.25; margin: 18px 0 10px; color: var(--accent2); }
+.doc h2 { font-size: 1.1rem; margin: 24px 0 6px; }
+.doc p { margin-bottom: 10px; }
+.doc a { color: var(--accent2); }
+.doc ul { padding-left: 20px; }
+.doc table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+.doc th, .doc td { text-align: left; vertical-align: top; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+.doc th { width: 42%; font-weight: 600; }
+.doc-nav { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 18px 0 0; font-size: 0.92rem; }
+.doc .doc-button { display: inline-block; background: #1f6fc0; color: #fff; text-decoration: none; padding: 9px 16px; border-radius: 4px; border: 0; font: inherit; cursor: pointer; }
+.doc-small { font-size: 0.85rem; color: var(--dim); white-space: pre-wrap; }
+
 .fm-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.fm-title { font-family: 'Share Tech Mono', monospace; color: var(--accent2); font-size: 0.95rem; letter-spacing: 1px; }
+.fm-title { font-weight: 400; font-family: var(--font-mono); color: var(--accent2); font-size: 0.95rem; letter-spacing: 1px; }
 .fm-close { background: transparent; border: none; color: var(--dim); font-size: 1rem; cursor: pointer; padding: 2px 6px; transition: color 0.2s; }
-.fm-close:hover { color: white; }
+.fm-close:hover { color: var(--text); }
 .fm-desc { font-size: 0.75rem; color: var(--dim); margin-bottom: 14px; line-height: 1.5; }
 
 .fm-input {
@@ -625,7 +564,7 @@ select:focus { outline: none; border-color: var(--accent); }
   border: 1px solid var(--border);
   border-radius: 3px;
   outline: none;
-  font-family: 'Exo 2', sans-serif;
+  font-family: var(--font-body);
   font-size: 0.8rem;
   box-sizing: border-box;
 }
@@ -638,7 +577,7 @@ select:focus { outline: none; border-color: var(--accent); }
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 3px;
-  font-family: 'Exo 2', sans-serif;
+  font-family: var(--font-body);
   font-size: 0.8rem;
   resize: vertical;
   line-height: 1.5;
@@ -666,8 +605,8 @@ select:focus { outline: none; border-color: var(--accent); }
   background: transparent;
   border: none;
   color: var(--dim);
-  font-family: 'Share Tech Mono', monospace;
-  font-size: 0.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
   letter-spacing: 0.5px;
   text-transform: uppercase;
   cursor: pointer;
@@ -719,7 +658,7 @@ select:focus { outline: none; border-color: var(--accent); }
   align-items: center;
   padding: 0 14px;
   border-bottom: 1px solid var(--border);
-  font-family: 'Share Tech Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--accent2);
   letter-spacing: 2px;
@@ -736,22 +675,17 @@ select:focus { outline: none; border-color: var(--accent); }
 
 @media (max-width: 768px) {
   /* Hide desktop sidebar and toggle tab */
-  .sidebar { display: none !important; }
-  .sidebar-tab { display: none !important; }
+  #sidebar-tab { display: none !important; }
 
   /* Show mobile bottom nav */
   .mobile-nav { display: flex; }
 
-  /* Viewport takes full width */
-  .viewport { width: 100%; }
   .viewport-gallery { width: 100%; }
 
   /* Header: hide long title, show short version */
   .header h1 { font-size: 0.75rem; letter-spacing: 2px; }
   .header { padding: 0 10px; gap: 8px; }
 
-  /* Hint text smaller */
-  .hint { font-size: 0.6rem; bottom: 6px; }
   .keyboard-hint { display: none; }
 
   /* Gallery: vertical list on tablet with 2:1 aspect ratio */
@@ -759,17 +693,11 @@ select:focus { outline: none; border-color: var(--accent); }
   .gallery-canvas-wrap { aspect-ratio: 2 / 1; }
   .gallery-label { padding: 10px; }
   .gallery-label .gname { font-size: 0.75rem; }
-  .gallery-label .gmeta { font-size: 0.65rem; }
+  .gallery-label .gmeta { font-size: 0.7rem; }
   
-  /* Overlay buttons: responsive positioning */
-  .overlay-btns {
-    top: 6px;
-    right: 6px;
-    gap: 3px;
-  }
   .ov-btn {
     padding: 4px 9px;
-    font-size: 0.65rem;
+    font-size: 0.7rem;
   }
   
   /* Info card responsive */
@@ -786,7 +714,7 @@ select:focus { outline: none; border-color: var(--accent); }
     padding: 10px;
   }
   .ctrl-label {
-    font-size: 0.62rem;
+    font-size: 0.7rem;
     margin-top: 10px;
     margin-bottom: 4px;
   }
@@ -798,7 +726,7 @@ select:focus { outline: none; border-color: var(--accent); }
   
   .btn-action {
     padding: 7px;
-    font-size: 0.65rem;
+    font-size: 0.7rem;
   }
 }
 
@@ -814,7 +742,7 @@ select:focus { outline: none; border-color: var(--accent); }
   .app-footer {
     min-height: 32px;
     padding: 4px 10px;
-    font-size: 0.6rem;
+    font-size: 0.7rem;
   }
   
   /* Mobile nav: larger touch targets */
@@ -822,7 +750,7 @@ select:focus { outline: none; border-color: var(--accent); }
     height: 56px;
   }
   .mobile-nav-btn {
-    font-size: 0.55rem;
+    font-size: 0.7rem;
     gap: 2px;
   }
   
@@ -837,7 +765,7 @@ select:focus { outline: none; border-color: var(--accent); }
   .gallery-canvas-wrap { aspect-ratio: 2 / 1; }
   .gallery-label { padding: 8px; }
   .gallery-label .gname { font-size: 0.72rem; }
-  .gallery-label .gmeta { font-size: 0.63rem; }
+  .gallery-label .gmeta { font-size: 0.7rem; }
 }
 
 @media (max-width: 480px) {
@@ -846,9 +774,9 @@ select:focus { outline: none; border-color: var(--accent); }
   .gallery-canvas-wrap { aspect-ratio: 2 / 1; }
   .gallery-label { padding: 12px; }
   .gallery-label .gname { font-size: 0.77rem; margin-bottom: 8px; font-weight: 700; }
-  .gallery-label .gmeta { font-size: 0.66rem; line-height: 1.5; }
+  .gallery-label .gmeta { font-size: 0.7rem; line-height: 1.5; }
   .header { height: 40px; padding: 0 6px; gap: 6px; }
-  .btn-action { padding: 5px 6px !important; font-size: 0.6rem !important; }
+  .btn-action { padding: 5px 6px !important; font-size: 0.7rem !important; }
   
   /* Drawer panel more compact */
   .drawer-panel {
@@ -865,17 +793,11 @@ select:focus { outline: none; border-color: var(--accent); }
     height: 50px;
   }
   
-  /* Overlay buttons stack tighter */
-  .overlay-btns {
-    gap: 2px;
-  }
   .ov-btn {
     padding: 3px 7px;
-    font-size: 0.6rem;
+    font-size: 0.7rem;
   }
   
-  /* Hint text tiny */
-  .hint { font-size: 0.55rem; }
   
   /* Controls: single column layout */
   .mode-toggle {
@@ -883,7 +805,7 @@ select:focus { outline: none; border-color: var(--accent); }
   }
   .mode-btn {
     padding: 6px 3px;
-    font-size: 0.65rem;
+    font-size: 0.7rem;
   }
 }
 
@@ -904,7 +826,7 @@ select:focus { outline: none; border-color: var(--accent); }
     height: 48px;
   }
   .mobile-nav-btn {
-    font-size: 0.5rem;
+    font-size: 0.7rem;
     gap: 1px;
   }
   .mobile-nav-btn .icon { font-size: 0.9rem; }
@@ -914,5 +836,10 @@ select:focus { outline: none; border-color: var(--accent); }
   .gallery-canvas-wrap { aspect-ratio: 2 / 1; }
   .gallery-label { padding: 10px; }
   .gallery-label .gname { font-size: 0.73rem; font-weight: 700; }
-  .gallery-label .gmeta { font-size: 0.62rem; line-height: 1.4; }
+  .gallery-label .gmeta { font-size: 0.7rem; line-height: 1.4; }
+}
+
+/* Visitors who ask their system for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }

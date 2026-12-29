@@ -8,9 +8,9 @@ export default function OverbarNumber({ n }) {
   const digit = String(Math.abs(n));
   if (n >= 0) return <span>{digit}</span>;
   return (
-    <span style={{ position: 'relative', display: 'inline-block' }}>
+    <span style={{ position: 'relative', display: 'inline-block', lineHeight: 1 }}>
       {digit}
-      <span style={{ position: 'absolute', top: '-0.2em', left: 0, right: 0, borderTop: '1.4px solid currentColor' }} />
+      <span style={{ position: 'absolute', top: '-0.03em', left: 0, right: 0, borderTop: '1.4px solid currentColor' }} />
     </span>
   );
 }

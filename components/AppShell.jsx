@@ -2,12 +2,15 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
-import { STRUCTS, CUBIC_STRUCT_KEYS } from '@/lib/structs';
-import { TRANSLATIONS, STRUCT_NAME_KEY, PARAM_TRANSLATIONS_FR, EXAMPLES_TRANSLATIONS_FR, RRATIO_TRANSLATIONS_FR } from '@/lib/translations';
-import { SYMMETRY_OPERATIONS, getEffectiveOperation } from '@/lib/symmetryOperations';
+import { CS, STRUCTS, CUBIC_STRUCT_KEYS, HEX_PRISM_KEYS, HEX_CORNERS, axisRatioText, latticeVectors, hexPrism as hexPrismAtoms, spaceFillRadii, toCartesian } from '@/lib/structs';
+import { STRUCT_NAME_KEY, structText, translate } from '@/lib/translations';
+import { SYMMETRY_OPERATIONS, DEFAULT_SYMMETRY_POINT, generateOrbitPoints, getEffectiveOperation, isNonNegativeSide } from '@/lib/symmetryOperations';
+import * as Miller from '@/lib/miller';
+import { parseView, formatView } from '@/lib/viewLink';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
 import FeedbackModal from '@/components/FeedbackModal';
+import HelpDialog from '@/components/HelpDialog';
 import StructControls from '@/components/StructControls';
 import MillerControls from '@/components/MillerControls';
 import GalleryControls from '@/components/GalleryControls';
@@ -16,9 +19,6 @@ import MobileDrawer from '@/components/MobileDrawer';
 import SymmetryControls, { StereographicProjection } from '@/components/SymmetryControls';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const CS = 4.0;
-const SF = CS / 4.0;
-const SF_METAL = CS * 0.5;
 // Upper bound on custom supercell repeat counts per axis (Structure/Miller
 // tabs) — large values create one mesh per atom per cell with no
 // instancing, so raising this trades a smoother "unlimited" feel for a
@@ -26,20 +26,8 @@ const SF_METAL = CS * 0.5;
 // Keep this in sync with the maxReps default in CellRepeatControl.jsx.
 const MAX_CELL_REPS = 5;
 
-// Default symmetry starting point: -60° from the y-axis, radius 0.25,
-// z = 0 — i.e. [x, y, z] = [r·sin(-60°), r·cos(-60°), 0], derived rather
-// than hardcoded so the angle/radius it represents stays self-documenting.
-const DEFAULT_SYMMETRY_POINT = [0.25 * Math.sin(-Math.PI / 3), 0.25 * Math.cos(-Math.PI / 3), 0];
-
-// Treats -0 as the negative side, not the positive one. JavaScript's
-// `-0 >= 0` evaluates true, which matters here because inversion negates
-// coordinates directly (e.g. z=0 becomes z=-0) — without this, an inverted
-// point starting exactly on a cap/mirror boundary would be placed back on
-// the SAME side as its original instead of the opposite side, breaking the
-// symmetry of the inversion line and the inverted marker's position.
-function isNonNegativeSide(value) {
-  return !Object.is(value, -0) && value >= 0;
-}
+// Cell edges: a blue that stays readable on the dark and on the light background.
+const EDGE_COLOR = 0x6074dc;
 
 // For these two operations specifically, the 3D Cylinder View's
 // cross-section-normal axis is deliberately displayed as z instead of the
@@ -51,66 +39,6 @@ const CYLINDER_AXIS_DISPLAY_OVERRIDE = { '2//Oy': 'c', '2̄//Oy': 'c' };
 function getDisplayCylinderAxis(operationKey, axis) {
   return CYLINDER_AXIS_DISPLAY_OVERRIDE[operationKey] || axis || 'c';
 }
-
-const SF_RADII = {
-  sc:      [2.00,2.00,2.00,2.00,2.00,2.00,2.00,2.00],
-  bcc:     [1.73,1.73,1.73,1.73,1.73,1.73,1.73,1.73,1.73],
-  fcc:     [1.41,1.41,1.41,1.41,1.41,1.41,1.41,1.41,1.41,1.41,1.41,1.41,1.41,1.41],
-  hcp:     [2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0],
-  // The four ionic compounds and diamond keep the *real* relative ion-size
-  // ratio (from their Shannon ionic / covalent radii) but rescaled so the two
-  // species touch exactly at the true nearest-neighbor distance implied by
-  // this app's own drawing scale (CS=4), i.e. the same distance already
-  // shown in each structure's `param` row (a/2, a√3/2, a√3/4). Previously
-  // these tables used the raw real-world Å radii unscaled, which — since the
-  // app's cell size isn't real Ångströms — made CsCl look far too small/gapped
-  // and NaCl/ZnS/CaF₂ look overlapped; CsCl's values didn't even match the
-  // structure's own Cs/Cl radii used in Ball & Stick mode.
-  cscl:    [1.6624,1.6624,1.6624,1.6624,1.6624,1.6624,1.6624,1.6624,1.8017],
-  nacl:    [1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,1.2792,0.7208,0.7208,0.7208,0.7208,0.7208,0.7208,0.7208,0.7208,0.7208,0.7208,0.7208,0.7208],
-  zns:     [1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,1.2353,0.4968,0.4968,0.4968,0.4968],
-  caf2:    [0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.7434,0.9887,0.9887,0.9887,0.9887,0.9887,0.9887,0.9887,0.9887],
-  diamond: [0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660,0.8660],
-  tet_p:   [2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0],
-  tet_i:   [2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0],
-  ort_p:   [2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0],
-  ort_i:   [2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0],
-  ort_f:   [1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205],
-  ort_c:   [1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205,1.7205],
-  hex_p:   [2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0],
-  rho_r:   [1.9988,1.9988,1.9988,1.9988,1.9988,1.9988,1.9988,1.9988],
-  mon_p:   [2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0],
-  mon_c:   [1.6401,1.6401,1.6401,1.6401,1.6401,1.6401,1.6401,1.6401,1.6401,1.6401],
-  tri_p:   [2.0,2.0,2.0,2.0,2.0,2.0,2.0,2.0],
-};
-
-const DIR_PRESETS = [
-  { uvw:[1,0,0], note:'Along a-axis. Simplest direction.' },
-  { uvw:[0,1,0], note:'Along b-axis.' },
-  { uvw:[0,0,1], note:'Along c-axis.' },
-  { uvw:[1,1,0], note:'Face diagonal.' },
-  { uvw:[1,0,1], note:'Face diagonal.' },
-  { uvw:[0,1,1], note:'Face diagonal.' },
-  { uvw:[1,1,1], note:'Body diagonal. Close-packed direction in BCC and FCC.' },
-  { uvw:[1,1,2], note:'General direction.' },
-  { uvw:[2,1,0], note:'General direction.' },
-  { uvw:[-1,1,0], note:'Example with negative index (overbar notation: [1̄10]).' }
-];
-
-const PLANE_PRESETS = [
-  { hkl:[1,0,0], note:'Perpendicular to a-axis. Most dense plane in SC.' },
-  { hkl:[0,1,0], note:'Perpendicular to b-axis.' },
-  { hkl:[0,0,1], note:'Perpendicular to c-axis.' },
-  { hkl:[1,1,0], note:'Diagonal plane containing c-axis. Parallel to z.' },
-  { hkl:[1,0,1], note:'Diagonal plane containing b-axis.' },
-  { hkl:[0,1,1], note:'Diagonal plane containing a-axis.' },
-  { hkl:[1,1,1], note:'Most dense plane in FCC. Intersects all axes equally.' },
-  { hkl:[1,1,2], note:'General plane — all indices nonzero.' },
-  { hkl:[2,1,0], note:'General plane.' },
-  { hkl:[-1,1,0], note:'Example with negative index (overbar).' }
-];
-
-const FORMSPREE_ENDPOINT = 'https://formspree.io/f/xzdjdnyb';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function worldPos(f, ox, oy, oz, s) {
@@ -130,50 +58,12 @@ function worldPos(f, ox, oy, oz, s) {
   );
 }
 
-function fmt(n) {
-  return n < 0 ? `${Math.abs(n)}̄` : String(n);
-}
-
-function getAxisVector(s, axis) {
-  if (!s) {
-    console.warn('getAxisVector: missing structure data, fallback to z-axis');
-    return new THREE.Vector3(0,0,1);
-  }
-  if (s.lv) {
-    const v = axis === 'a' ? s.lv[0] : axis === 'b' ? s.lv[1] : s.lv[2];
-    return new THREE.Vector3(...v).normalize();
-  }
-  const ax = (axis === 'a' ? (s.ax||1) : 0) * CS;
-  const ay = (axis === 'b' ? (s.ay||1) : 0) * CS;
-  const az = (axis === 'c' ? (s.az||1) : 0) * CS;
-  return new THREE.Vector3(ax, ay, az).normalize();
-}
-
-function getSymmetryOrbit(s, pointFrac, axis, order, type) {
-  const root = worldPos(pointFrac, 0, 0, 0, s);
-  const axisVec = getAxisVector(s, axis);
-  if (axisVec.length() < 1e-6) return [root];
-  const angle = (2 * Math.PI) / order;
-  const rot = new THREE.Matrix4().makeRotationAxis(axisVec, angle);
-  const oper = new THREE.Matrix4();
-  if (type === 'improper') {
-    oper.makeScale(-1, -1, -1).multiply(rot);
-  } else {
-    oper.copy(rot);
-  }
-  const pts = [root.clone()];
-  let current = root.clone();
-  for (let i = 1; i < order; i++) {
-    current = current.clone().applyMatrix4(oper);
-    pts.push(current.clone());
-  }
-  // Remove tiny duplicates based on position
-  return pts.filter((p, idx) => {
-    for (let j = 0; j < idx; j++) {
-      if (p.distanceTo(pts[j]) < 1e-3) return false;
-    }
-    return true;
-  });
+// Lengths in units of a: exact form for cubic lattices, "a√3 = 1.732 a".
+function lengthText(squared, value, inverse) {
+  const root = Math.sqrt(squared);
+  if (!Number.isInteger(squared)) return `${value.toFixed(3)} a`;
+  if (Number.isInteger(root)) return inverse ? (root === 1 ? 'a' : `a/${root} = ${value.toFixed(3)} a`) : (root === 1 ? 'a' : `${root}a`);
+  return `${inverse ? `a/√${squared}` : `a√${squared}`} = ${value.toFixed(3)} a`;
 }
 
 // ─── AppShell ─────────────────────────────────────────────────────────────────
@@ -188,7 +78,11 @@ export default function AppShell() {
   const [sidebarOpen, setSidebarOpen]     = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen]   = useState(false);
-  const [showStereographic, setShowStereographic] = useState(true);
+  const [helpOpen, setHelpOpen]           = useState(false);
+  const [linkState, setLinkState]         = useState('idle'); // 'idle' | 'done' | 'failed'
+  // True once the saved preferences and the address have been read: nothing is
+  // saved before that, otherwise the default values would replace them.
+  const [prefsReady, setPrefsReady]       = useState(false);
   const [showSymmetryPanel, setShowSymmetryPanel] = useState(true);
   const [projectionZoom, setProjectionZoom] = useState(1);
   const [autoRot, setAutoRot]             = useState(true);
@@ -202,10 +96,12 @@ export default function AppShell() {
   const [cellSizeMode, setCellSizeMode]   = useState('preset'); // 'preset' | 'custom'
   const [showBonds, setShowBonds]         = useState(true);
   const [renderMode, setRenderMode]       = useState('bs');
+  const [hexPrism, setHexPrism]           = useState(false); // hexagonal prism (3 cells) in place of one cell
 
   // ── Miller controls ──
   const [millerSub, setMillerSub]         = useState('dir');
-  const [millerCells, setMillerCells]     = useState(1);
+  const [millerLattice, setMillerLattice] = useState('sc');
+  const [millerFamily, setMillerFamily]   = useState(false); // false: one plane, true: all parallel planes
   const [millerOrigin, setMillerOrigin]   = useState([0,0,0]);
   const [millerOriginMode, setMillerOriginMode] = useState('preset'); // 'preset' | 'custom' (fractional)
   const [millerU, setMillerU]             = useState(1);
@@ -224,7 +120,6 @@ export default function AppShell() {
   const [selectedAxis, setSelectedAxis] = useState('c'); // single source of truth for which physical axis (a/b/c) the current operation rotates about
   const [operationsLog, setOperationsLog] = useState([]);
   const [stepMode, setStepMode] = useState(false);
-  const [currentStep, setCurrentStep] = useState(1);
   // True right after entering Step-by-Step, before the user has explicitly
   // picked an operation — suppresses the "1" button's active highlight so it
   // doesn't look clicked when only the default point is being shown.
@@ -242,14 +137,8 @@ export default function AppShell() {
   const [previewAtom, setPreviewAtom] = useState(null);
   const [selectedAngle, setSelectedAngle] = useState(120);
   const [angleMode, setAngleMode] = useState('preset');
-  const [showConfirmBar, setShowConfirmBar] = useState(false);
   const [motionIndicators, setMotionIndicators] = useState([]);
-  const [pendingAction, setPendingAction] = useState(null); // { type:'rotation'|'inversion', angle:number }
   const [animationSpeed, setAnimationSpeed] = useState('normal'); // 'slow', 'normal', 'fast'
-
-  // ── Info display ──
-  const [structInfo, setStructInfo]       = useState(null);
-  const [millerInfo, setMillerInfo]       = useState(null);
 
   // ── Three.js refs ──
   const vpRef         = useRef(null);   // viewport div
@@ -275,10 +164,12 @@ export default function AppShell() {
   const axLblYRef     = useRef(null);
   const axLblZRef     = useRef(null);
   const axisLabelPts  = useRef({ X:null, Y:null, Z:null });
+  const needsRenderRef = useRef(true);  // the scene is drawn again only when something changed
+  const lastViewRef   = useRef('');     // structure and size of the last camera reset
+  const firstLinkRef  = useRef(null);   // address of the view shown at the start
   
   // ── Symmetry-specific refs ──
   const symmetryAtomMeshesRef = useRef([]);  // Track all added atoms for removal
-  const motionIndicatorRef = useRef(null);  // Track current motion indicator line/arrow
   const symmetryAnimTokenRef = useRef(0);  // Invalidates in-flight rotation/inversion animations
 
   // Gallery refs
@@ -295,26 +186,20 @@ export default function AppShell() {
   // every caller (loop included) looking at the live value.
   useEffect(() => { currentTabRef.current = currentTab; }, [currentTab]);
 
-  // Theme persistence and document attribute
+  // Theme, page language
   useEffect(() => {
-    const saved = window.localStorage.getItem('crystaledu-theme');
-    if (saved === 'light' || saved === 'dark') {
-      setTheme(saved);
-    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
-      setTheme('light');
-    }
-  }, []);
-
-  useEffect(() => {
+    if (!prefsReady) return; // until then the script of app/layout.js has set the theme
     document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem('crystaledu-theme', theme);
+    try { window.localStorage.setItem('crystaledu-theme', theme); } catch (e) { /* private window */ }
     if (rendererRef.current) {
       rendererRef.current.setClearColor(theme === 'light' ? 0xf3f6ff : 0x07071a);
     }
     if (gRendererRef.current) {
       gRendererRef.current.setClearColor(theme === 'light' ? 0xe5e8f8 : 0x13133a, 1);
     }
-  }, [theme]);
+  }, [theme, prefsReady]);
+
+  useEffect(() => { if (prefsReady) document.documentElement.lang = lang; }, [lang, prefsReady]);
 
   useEffect(() => {
     const handleCompactResize = () => {
@@ -334,14 +219,7 @@ export default function AppShell() {
 
   const toggleTheme = () => setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
 
-  // ── Translation helper ── (optional `vars` fills {placeholder} tokens, e.g. t('stepShowResult', { n: 2 }))
-  const t = useCallback((key, vars) => {
-    let str = (TRANSLATIONS[lang] || TRANSLATIONS.en)[key] || key;
-    if (vars) {
-      for (const [k, v] of Object.entries(vars)) str = str.replace(`{${k}}`, v);
-    }
-    return str;
-  }, [lang]);
+  const t = useCallback((key, vars) => translate(lang, key, vars), [lang]);
 
   // ── Three.js init ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -422,18 +300,20 @@ export default function AppShell() {
     resizeObserverRef.current = resizeObserver;
     
     // Handle orientation changes on mobile
-    window.addEventListener('orientationchange', () => {
-      setTimeout(onResize, 300);
-    });
+    const onOrientation = () => setTimeout(onResize, 300);
+    window.addEventListener('orientationchange', onOrientation);
 
     // Start render loop
     function loop() {
       rafRef.current = requestAnimationFrame(loop);
+      if (currentTabRef.current === 'gallery') return; // the gallery has its own loop
       if (autoRotRef.current && !dragRef.current) {
         const qRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0), 0.003);
         camQuatRef.current.premultiply(qRot);
         applyOrbit();
       }
+      if (!needsRenderRef.current) return;
+      needsRenderRef.current = false;
       renderer.render(scene, camera);
       updateAxisLabels();
     }
@@ -441,7 +321,7 @@ export default function AppShell() {
 
     return () => {
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
+      window.removeEventListener('orientationchange', onOrientation);
       resizeObserver.disconnect();
       cancelAnimationFrame(rafRef.current);
       renderer.dispose();
@@ -494,10 +374,14 @@ export default function AppShell() {
     camQuatRef.current.copy(qY).multiply(qX);
   }
 
+  // A portrait screen is narrower than high: the camera moves back by the same
+  // ratio, so that the cell is not cut on the left and on the right.
   function applyOrbit() {
     const cam = cameraRef.current;
     if (!cam) return;
-    const offset = new THREE.Vector3(0, 0, camDistRef.current).applyQuaternion(camQuatRef.current);
+    needsRenderRef.current = true;
+    const distance = camDistRef.current / Math.min(1, cam.aspect);
+    const offset = new THREE.Vector3(0, 0, distance).applyQuaternion(camQuatRef.current);
     cam.position.copy(orbitTargetRef.current).add(offset);
     cam.up.copy(new THREE.Vector3(0,1,0).applyQuaternion(camQuatRef.current));
     cam.lookAt(orbitTargetRef.current);
@@ -539,6 +423,16 @@ export default function AppShell() {
     }
   }
 
+  // Turns the view by a horizontal and a vertical angle (mouse, finger, keyboard).
+  function turnView(dx, dy) {
+    const right = new THREE.Vector3(1,0,0).applyQuaternion(camQuatRef.current);
+    const up    = new THREE.Vector3(0,1,0).applyQuaternion(camQuatRef.current);
+    const qH = new THREE.Quaternion().setFromAxisAngle(up, -dx);
+    const qV = new THREE.Quaternion().setFromAxisAngle(right, -dy);
+    camQuatRef.current.premultiply(qH).premultiply(qV);
+    applyOrbit();
+  }
+
   // ── Mouse / Touch controls ─────────────────────────────────────────────────
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -552,12 +446,7 @@ export default function AppShell() {
       const dx = (e.clientX - lxRef.current) * 0.007;
       const dy = (e.clientY - lyRef.current) * 0.007;
       lxRef.current = e.clientX; lyRef.current = e.clientY;
-      const right = new THREE.Vector3(1,0,0).applyQuaternion(camQuatRef.current);
-      const up    = new THREE.Vector3(0,1,0).applyQuaternion(camQuatRef.current);
-      const qH = new THREE.Quaternion().setFromAxisAngle(up, -dx);
-      const qV = new THREE.Quaternion().setFromAxisAngle(right, -dy);
-      camQuatRef.current.premultiply(qH).premultiply(qV);
-      applyOrbit();
+      turnView(dx, dy);
     };
     const onWheel = (e) => {
       if (currentTab === 'symmetry') {
@@ -605,12 +494,7 @@ export default function AppShell() {
       const dy = (e.touches[0].clientY - lyRef.current) * 0.007;
       lxRef.current = e.touches[0].clientX;
       lyRef.current = e.touches[0].clientY;
-      const right = new THREE.Vector3(1,0,0).applyQuaternion(camQuatRef.current);
-      const up    = new THREE.Vector3(0,1,0).applyQuaternion(camQuatRef.current);
-      const qH = new THREE.Quaternion().setFromAxisAngle(up, -dx);
-      const qV = new THREE.Quaternion().setFromAxisAngle(right, -dy);
-      camQuatRef.current.premultiply(qH).premultiply(qV);
-      applyOrbit();
+      turnView(dx, dy);
       e.preventDefault();
     };
 
@@ -631,27 +515,40 @@ export default function AppShell() {
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchmove', onTouchMove);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTab]);
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────────
   useEffect(() => {
     const STRUCT_KEYS = Object.keys(STRUCTS);
+    const TURN = { ArrowLeft: [-0.12,0], ArrowRight: [0.12,0], ArrowUp: [0,-0.12], ArrowDown: [0,0.12] };
     const onKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // browser shortcuts, for example Ctrl+C
       if (['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)) return;
-      if (e.key === 'r' || e.key === 'R') { setAutoRot(v => !v); }
-      if (e.key === 'b' || e.key === 'B') { setShowBonds(v => !v); }
-      if (e.key === 'c' || e.key === 'C') { setRenderMode(v => v === 'bs' ? 'cpk' : 'bs'); }
-      if (e.key === 'ArrowRight') {
-        setStructKey(k => { const i = STRUCT_KEYS.indexOf(k); return STRUCT_KEYS[(i+1) % STRUCT_KEYS.length]; });
+      if (document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape') { setMobileDrawerOpen(false); return; }
+      if (currentTab === 'gallery') return;
+
+      const key = e.key.toLowerCase();
+      if (key === 'r') { setAutoRot(v => !v); return; }
+      if (e.shiftKey && TURN[e.key]) { turnView(...TURN[e.key]); e.preventDefault(); return; }
+      if (e.key === '+' || e.key === '=' || e.key === '-') {
+        camDistRef.current = Math.max(0.5, Math.min(400, camDistRef.current * (e.key === '-' ? 1.1 : 1/1.1)));
+        applyOrbit();
+        return;
       }
-      if (e.key === 'ArrowLeft') {
-        setStructKey(k => { const i = STRUCT_KEYS.indexOf(k); return STRUCT_KEYS[(i-1+STRUCT_KEYS.length) % STRUCT_KEYS.length]; });
+      if (currentTab !== 'struct') return;
+      if (key === 'b') setShowBonds(v => !v);
+      if (key === 'c') setRenderMode(v => v === 'bs' ? 'cpk' : 'bs');
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        const step = e.key === 'ArrowRight' ? 1 : STRUCT_KEYS.length-1;
+        setStructKey(k => STRUCT_KEYS[(STRUCT_KEYS.indexOf(k)+step) % STRUCT_KEYS.length]);
       }
-      if (e.key === 'Escape') setFeedbackOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentTab, setAutoRot, setShowBonds, setRenderMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTab]);
 
   // ── Update symmetry scene when motion indicators change ───────────────────
   useEffect(() => {
@@ -721,7 +618,7 @@ export default function AppShell() {
 
   function tag(obj) { obj.userData.clab = true; return obj; }
 
-  function buildSymmetryGuide(sg, operationKey, startPoint, structKey, axisOverride) {
+  function buildSymmetryGuide(sg, operationKey, startPoint, axisOverride) {
     if (!sg) return;
 
     // Ensure the symmetry group is visible and ready for debug
@@ -730,23 +627,9 @@ export default function AppShell() {
     const operation = getEffectiveOperation(operationKey, axisOverride);
     if (!operation) return;
 
-    console.log('🔷 buildSymmetryGuide:', { operationKey, startPoint, structKey, childrenBefore: sg.children.length });
-
     // Determine cylinder orientation: whichever axis is currently selected
     // (display-overridden for 2//Oy / 2̄//Oy — see getDisplayCylinderAxis)
     const cylinderAxis = getDisplayCylinderAxis(operationKey, axisOverride);
-
-    // Remove connecting guide lines; keep only sphere + planes/orientations for clean view
-    // const axisMat = new THREE.LineBasicMaterial({ color: 0x6495ed, opacity: 0.3, transparent: true });
-    // const axisLines = [
-    //   [new THREE.Vector3(-CS * 1.8, 0, 0), new THREE.Vector3(CS * 1.8, 0, 0)],
-    //   [new THREE.Vector3(0, -CS * 1.8, 0), new THREE.Vector3(0, CS * 1.8, 0)],
-    //   [new THREE.Vector3(0, 0, -CS * 1.8), new THREE.Vector3(0, 0, CS * 1.8)],
-    // ];
-    // axisLines.forEach(([p1, p2]) => {
-    //   const geom = new THREE.BufferGeometry().setFromPoints([p1, p2]);
-    //   sg.add(tag(new THREE.Line(geom, axisMat)));
-    // });
 
     // Add a/b/c axis arrows only
     const axLen = CS * 2.0;
@@ -816,7 +699,7 @@ export default function AppShell() {
       const cylinderHalfHeight = CS * 1.5;
 
       // Generate points for this operation and use all resulting orbit points (top/bottom based on sign)
-      const orbitPoints = generateOrbitPoints(startPoint, operation, operationKey);
+      const orbitPoints = generateOrbitPoints(startPoint, operation);
 
       // Use actual orbit point coordinates for 3D placement (correct 2//Oy/Oz etc)
       orbitPoints.forEach((point, idx) => {
@@ -868,65 +751,6 @@ export default function AppShell() {
     const cylinderRadius = CS * 1.3;
     const cylinderHalfHeight = CS * 1.5;
     const atomRadius = 0.12 * CS;
-
-    // Helper to add atom to scene
-    const addAtomToScene = (point, isOriginal = false) => {
-      if (!point) {
-        console.warn('updateSymmetryScene: null point');
-        return;
-      }
-
-      const [x, y, z] = Array.isArray(point) ? point : [point.x, point.y, point.z];
-      if (isNaN(x) || isNaN(y) || isNaN(z)) return;
-
-      // Determine position on cylinder rim
-      let isAbove;
-      let phi;
-      if (cylinderAxis === 'a') {
-        isAbove = isNonNegativeSide(x);
-        phi = Math.atan2(z, y);
-      } else if (cylinderAxis === 'b') {
-        isAbove = isNonNegativeSide(y);
-        phi = Math.atan2(z, x);
-      } else {
-        isAbove = isNonNegativeSide(z);
-        phi = Math.atan2(y, x);
-      }
-
-      const rimHeight = isAbove ? cylinderHalfHeight : -cylinderHalfHeight;
-
-      let posX, posY, posZ;
-      if (cylinderAxis === 'a') {
-        posX = rimHeight;
-        posY = cylinderRadius * Math.cos(phi);
-        posZ = cylinderRadius * Math.sin(phi);
-      } else if (cylinderAxis === 'b') {
-        posX = cylinderRadius * Math.cos(phi);
-        posY = rimHeight;
-        posZ = cylinderRadius * Math.sin(phi);
-      } else {
-        posX = cylinderRadius * Math.cos(phi);
-        posY = cylinderRadius * Math.sin(phi);
-        posZ = rimHeight;
-      }
-
-      const matColor = 0xffa500; // Gold for all symmetry atoms
-      const matEmissive = 0x442200;
-      const atomMat = new THREE.MeshPhongMaterial({
-        color: matColor,
-        emissive: matEmissive,
-        shininess: 80
-      });
-
-      const atom = tag(new THREE.Mesh(
-        new THREE.SphereGeometry(atomRadius, 16, 12),
-        atomMat
-      ));
-
-      atom.position.set(posX, posY, posZ);
-      sg.add(atom);
-      symmetryAtomMeshesRef.current.push(atom);
-    };
 
     // Helper to convert a 3D point to the corresponding rim position on the cylinder surface
     const mapPointToCylinder = (point) => {
@@ -1188,12 +1012,20 @@ export default function AppShell() {
 
     const { x: Nx, y: Ny, z: Nz } = cSize;
     const maxN = Math.max(Nx, Ny, Nz);
-    setDefaultOrbit(1.05, 0.55, 14 + (maxN-1)*12);
+    // The camera goes back to its first position for a new structure or size, not
+    // when only the bonds or the render mode change.
+    const prism = hexPrism && HEX_PRISM_KEYS.includes(key);
+    const viewKey = [key, Nx, Ny, Nz, prism, tabSwitchKey].join();
+    if (viewKey !== lastViewRef.current) {
+      lastViewRef.current = viewKey;
+      setDefaultOrbit(1.05, prism ? 0.8 : 0.55, prism ? 18 : 14 + (maxN-1)*12);
+    }
     applyOrbit();
+    if (prism) { buildHexPrism(s, sMode, sg); return; }
 
     const effectiveMode = sMode;
     const atomList = s.atoms;
-    const sfRadii = effectiveMode === 'cpk' ? computeSFRadii(atomList, s, key) : null;
+    const sfRadii = effectiveMode === 'cpk' ? spaceFillRadii(s) : null;
 
     const repsX = Array.from({length: Nx}, (_,i) => i);
     const repsY = Array.from({length: Ny}, (_,i) => i);
@@ -1215,7 +1047,7 @@ export default function AppShell() {
       makeLatticeWireframe(s, ox, oy, oz, sg);
 
       const meshes = atomList.map((a, ai) => {
-        const radius = sfRadii ? sfRadii[ai] * SF : 0.13 * CS;
+        const radius = sfRadii ? sfRadii[ai] : 0.13 * CS;
         const col = a.c || s.color || 0x4fc3f7;
         const mat = new THREE.MeshPhongMaterial({
           color: col, shininess:100, specular:0x333355,
@@ -1243,14 +1075,13 @@ export default function AppShell() {
       lv3=new THREE.Vector3(0,0,CS*az2);
     }
 
-    // originCorner is the corner of the single replicated cell sitting at
-    // world (0,0,0) — since cells are duplicated symmetrically around the
-    // center (offset = (N-1)/2 on each axis), that centered cell is always
-    // one real cell of the supercell block, whatever N is (odd or even).
-    const originCorner = new THREE.Vector3(0,0,0)
-      .sub(lv1.clone().multiplyScalar(0.5))
-      .sub(lv2.clone().multiplyScalar(0.5))
-      .sub(lv3.clone().multiplyScalar(0.5));
+    // originCorner is the corner of one real cell of the block: the central cell
+    // for an odd number of cells, the one just before the centre for an even
+    // number. The arrows therefore always start from a lattice point.
+    const firstCorner = N => Math.floor((N-1)/2) - (N-1)/2 - 0.5;
+    const originCorner = lv1.clone().multiplyScalar(firstCorner(Nx))
+      .add(lv2.clone().multiplyScalar(firstCorner(Ny)))
+      .add(lv3.clone().multiplyScalar(firstCorner(Nz)));
 
     // The a/b/c arrows always depict the true Bravais lattice vectors of
     // ONE unit cell — fixed length regardless of the supercell repeat
@@ -1275,6 +1106,42 @@ export default function AppShell() {
     };
 
     alignGroupToY(lv3);
+  }
+
+  // Hexagonal prism (3 cells) around the c axis, with one cell drawn inside it.
+  // Layer A and layer B have two colours, which shows the ABAB stacking of HCP.
+  function buildHexPrism(s, sMode, sg) {
+    const [a1, a2, a3] = s.lv;
+    const at = ([x,y,z]) => new THREE.Vector3(...toCartesian([x, y, z-0.5], s.lv));
+    const radius = sMode === 'cpk' ? spaceFillRadii(s)[0] : 0.13*CS;
+    hexPrismAtoms(s).forEach(a => {
+      const col = a.c || s.color;
+      const mesh = tag(new THREE.Mesh(
+        new THREE.SphereGeometry(radius,32,24),
+        new THREE.MeshPhongMaterial({ color:col, shininess:100, specular:0x333355, emissive:new THREE.Color(col).multiplyScalar(0.05) })
+      ));
+      mesh.position.copy(at(a.f));
+      sg.add(mesh);
+    });
+    const line = (pairs, opacity) => sg.add(tag(new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(pairs.flat().map(at)),
+      new THREE.LineBasicMaterial({ color:EDGE_COLOR, opacity, transparent:true })
+    )));
+    line(HEX_CORNERS.flatMap(([x,y], i) => {
+      const [u,v] = HEX_CORNERS[(i+1)%6];
+      return [[[x,y,0],[u,v,0]], [[x,y,1],[u,v,1]], [[x,y,0],[x,y,1]]];
+    }), 0.95);
+    line([[[0,0,0],[0,0,1]], [[0,0,0],[1,0,0]], [[0,0,0],[0,1,0]], [[0,0,1],[1,0,1]], [[0,0,1],[0,1,1]]], 0.45);
+
+    const start = at([0,0,0]);
+    const labels = {};
+    ;[['X',a1,0xff3333],['Y',a2,0x33dd33],['Z',a3,0x3399ff]].forEach(([name,v,col]) => {
+      const vec = new THREE.Vector3(...v), len = vec.length(), dir = vec.clone().normalize();
+      sg.add(tag(new THREE.ArrowHelper(dir, start, len, col, Math.min(len*0.18, CS*0.22), Math.min(len*0.08, CS*0.10))));
+      labels[name] = start.clone().add(dir.multiplyScalar(len+0.15*CS));
+    });
+    axisLabelPts.current = labels;
+    alignGroupToY(new THREE.Vector3(...a3));
   }
 
   function drawSymmetryOrbit(orbit) {
@@ -1332,38 +1199,17 @@ export default function AppShell() {
       const c110=corner(1,1,0),c101=corner(1,0,1),c011=corner(0,1,1),c111=corner(1,1,1);
       const edges=[[c000,c100],[c000,c010],[c000,c001],[c110,c100],[c110,c010],[c110,c111],
                    [c101,c100],[c101,c001],[c101,c111],[c011,c010],[c011,c001],[c011,c111]];
-      const mat=new THREE.LineBasicMaterial({color:0x2a3580,opacity:0.85,transparent:true});
+      const mat=new THREE.LineBasicMaterial({color:EDGE_COLOR,opacity:0.85,transparent:true});
       edges.forEach(([p1,p2])=>sg.add(tag(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p1,p2]),mat))));
     } else {
       const ax=s.ax||1, ay=s.ay||1, az=s.az||1;
       const wf=tag(new THREE.LineSegments(
         new THREE.EdgesGeometry(new THREE.BoxGeometry(CS*ax,CS*ay,CS*az)),
-        new THREE.LineBasicMaterial({color:0x2a3580,opacity:0.85,transparent:true})
+        new THREE.LineBasicMaterial({color:EDGE_COLOR,opacity:0.85,transparent:true})
       ));
       wf.position.set(ox,oy,oz);
       sg.add(wf);
     }
-  }
-
-  function computeSFRadii(atomList, s, structKey) {
-    if (structKey && SF_RADII[structKey] && SF_RADII[structKey].length === atomList.length) {
-      return SF_RADII[structKey];
-    }
-    const positions = atomList.map(a => worldPos(a.f, 0, 0, 0, s));
-    const lvs = s.lv || [[CS*(s.ax||1),0,0],[0,CS*(s.ay||1),0],[0,0,CS*(s.az||1)]];
-    return positions.map((pi, i) => {
-      let minD = Infinity;
-      for (let j=0; j<positions.length; j++)
-        for (let nx=-1; nx<=1; nx++) for (let ny=-1; ny<=1; ny++) for (let nz=-1; nz<=1; nz++) {
-          if (nx===0&&ny===0&&nz===0&&i===j) continue;
-          const tx=nx*lvs[0][0]+ny*lvs[1][0]+nz*lvs[2][0];
-          const ty=nx*lvs[0][1]+ny*lvs[1][1]+nz*lvs[2][1];
-          const tz=nx*lvs[0][2]+ny*lvs[1][2]+nz*lvs[2][2];
-          const d=Math.sqrt((pi.x-positions[j].x-tx)**2+(pi.y-positions[j].y-ty)**2+(pi.z-positions[j].z-tz)**2);
-          if (d>0.01&&d<minD) minD=d;
-        }
-      return isFinite(minD) ? minD/2 : SF_METAL;
-    });
   }
 
   // ── Bonds ──────────────────────────────────────────────────────────────────
@@ -1496,18 +1342,21 @@ export default function AppShell() {
   // ── Struct info card ───────────────────────────────────────────────────────
   function buildStructInfo(key) {
     const s = STRUCTS[key];
-    const isFr = lang === 'fr';
-    const paramText = isFr && PARAM_TRANSLATIONS_FR[s.param] ? PARAM_TRANSLATIONS_FR[s.param] : s.param;
-    const rRatioText = isFr && RRATIO_TRANSLATIONS_FR[key] ? RRATIO_TRANSLATIONS_FR[key] : s.rRatio;
-    const examplesText = isFr && EXAMPLES_TRANSLATIONS_FR[key] ? EXAMPLES_TRANSLATIONS_FR[key] : s.examples;
+    const zKey = s.bravais ? 'rowZPoints' : s.bondRule === 'ionic' ? 'rowZFormula' : 'rowZ';
+    const prism = hexPrism && HEX_PRISM_KEYS.includes(key);
     const rows = [
-      [t('rowZ'),       String(s.z)],
+      [t(zKey),         String(s.z)],
       [t('rowCN'),      s.cn],
       [t('rowAPF'),     s.apf],
-      [t('rowParam'),   paramText],
-      s.rRatio ? [t('rowRatio'), rRatioText] : null,
-      [t('rowSystem'),  t(s.system) !== s.system ? t(s.system) : s.system],
-      [t('rowExamples'),examplesText],
+      [t('rowParam'),   structText(s, key, 'param', lang)],
+      s.rRatio ? [t('rowRatio'), structText(s, key, 'rRatio', lang)] : null,
+      [t('rowSystem'),  t(s.system)],
+      [t('rowExamples'),structText(s, key, 'examples', lang)],
+    ].filter(Boolean);
+    const notes = [
+      structText(s, key, 'note', lang),
+      prism ? t('noteHexPrism', { n: 3*s.z }) : null,
+      s.bravais ? t('noteDrawnCell', { ratio: axisRatioText(s) }) : null,
     ].filter(Boolean);
 
     const seen = new Map();
@@ -1516,7 +1365,7 @@ export default function AppShell() {
       if (!seen.has(lb)) seen.set(lb, a.c || s.color || 0x4fc3f7);
     });
 
-    return { s, rows, legend: [...seen.entries()] };
+    return { rows, notes, legend: [...seen.entries()] };
   }
 
   // ── updateStruct (reactive) ────────────────────────────────────────────────
@@ -1527,7 +1376,6 @@ export default function AppShell() {
     clearGroup(sceneGroupRef.current);
     orbitTargetRef.current.set(0,0,0);
     buildStructure(structKey, cellSize, renderMode, showBonds);
-    setStructInfo(buildStructInfo(structKey));
     applyOrbit();
     // Force camera projection update
     const cam = cameraRef.current;
@@ -1535,194 +1383,182 @@ export default function AppShell() {
       cam.updateProjectionMatrix();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTab, tabSwitchKey, structKey, cellSize, showBonds, renderMode, lang]);
+  }, [currentTab, tabSwitchKey, structKey, cellSize, showBonds, renderMode, hexPrism]);
 
   // ── Miller scene ───────────────────────────────────────────────────────────
-  function buildMillerScene(cSize, origin) {
+  // Everything is computed in cell coordinates measured from the chosen origin,
+  // then converted with the vectors of the chosen lattice (lib/miller.js).
+  const millerBox = {
+    min: millerOrigin.map(o => (o === 0 ? 0 : -o)),
+    max: [cellSize.x-millerOrigin[0], cellSize.y-millerOrigin[1], cellSize.z-millerOrigin[2]],
+  };
+  const millerDir = [millerU, millerV, millerW], millerPlane = [millerH, millerK, millerL];
+  const isZero = idx => idx.every(n => n === 0);
+
+  function buildMillerScene(plane) {
     const sg = sceneGroupRef.current;
-    const unit = CS;
-    const { x: Nx, y: Ny, z: Nz } = cSize;
+    const L = Miller.latticeOf(millerLattice);
+    const at = p => new THREE.Vector3(...toCartesian(p, L));
+    const { min, max } = millerBox;
 
-    function nodePos(x,y,z) {
-      return new THREE.Vector3((x-origin[0])*unit,(y-origin[1])*unit,(z-origin[2])*unit);
-    }
-    let originOnLatticeNode = false;
-    for (let x=0; x<=Nx; x++) for (let y=0; y<=Ny; y++) for (let z=0; z<=Nz; z++) {
-      const isOrigin = (x===origin[0]&&y===origin[1]&&z===origin[2]);
-      if (isOrigin) originOnLatticeNode = true;
+    const addNode = (pos, radius, color, glow) => {
       const m = tag(new THREE.Mesh(
-        new THREE.SphereGeometry(isOrigin?0.26:0.14,16,12),
-        new THREE.MeshPhongMaterial({
-          color:isOrigin?0x00d4ff:0x4fc3f7,
-          emissive:new THREE.Color(isOrigin?0x00d4ff:0x4fc3f7).multiplyScalar(isOrigin?0.5:0.08),
-          shininess:100
-        })
+        new THREE.SphereGeometry(radius,16,12),
+        new THREE.MeshPhongMaterial({ color, emissive:new THREE.Color(color).multiplyScalar(glow), shininess:100 })
       ));
-      m.position.copy(nodePos(x,y,z));
+      m.position.copy(pos);
       sg.add(m);
-    }
-    // A custom fractional origin (e.g. 0.5, 0.5, 0 for a face-centred atom)
-    // won't coincide with any integer lattice node above, so nothing would
-    // otherwise mark where the direction/plane actually starts — add an
-    // explicit marker at that exact point.
-    if (!originOnLatticeNode) {
-      const m = tag(new THREE.Mesh(
-        new THREE.SphereGeometry(0.26,16,12),
-        new THREE.MeshPhongMaterial({ color:0x00d4ff, emissive:new THREE.Color(0x00d4ff).multiplyScalar(0.5), shininess:100 })
-      ));
-      m.position.copy(nodePos(origin[0], origin[1], origin[2]));
-      sg.add(m);
-    }
-
-    const wireMat=new THREE.LineBasicMaterial({color:0x223366,opacity:0.6,transparent:true});
-    for (let ix=0;ix<Nx;ix++) for (let iy=0;iy<Ny;iy++) for (let iz=0;iz<Nz;iz++) {
-      const wire=tag(new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(unit,unit,unit)),wireMat
-      ));
-      wire.position.set((ix-origin[0]+0.5)*unit,(iy-origin[1]+0.5)*unit,(iz-origin[2]+0.5)*unit);
-      sg.add(wire);
-    }
-
-    // a/b/c arrows always depict one real unit cell — fixed length
-    // regardless of how many cells are repeated for display.
-    const axLenX=unit*1.3, axLenY=unit*1.3, axLenZ=unit*1.3;
-    [
-      {dir:new THREE.Vector3(1,0,0),col:0xff3333,lbl:'a',len:axLenX},
-      {dir:new THREE.Vector3(0,1,0),col:0x33dd33,lbl:'b',len:axLenY},
-      {dir:new THREE.Vector3(0,0,1),col:0x3399ff,lbl:'c',len:axLenZ},
-    ].forEach(({dir,col,len})=>{
-      sg.add(tag(new THREE.ArrowHelper(dir,nodePos(0,0,0),len,col,0.3,0.12)));
-    });
-
-    // Axis label screen positions for Miller index case
-    const originPt = nodePos(0,0,0);
-    const axisExtra = 0.18 * CS;
-    axisLabelPts.current = {
-      X: originPt.clone().add(new THREE.Vector3(axLenX + axisExtra, 0, 0)),
-      Y: originPt.clone().add(new THREE.Vector3(0, axLenY + axisExtra, 0)),
-      Z: originPt.clone().add(new THREE.Vector3(0, 0, axLenZ + axisExtra)),
     };
+    // Lattice points in the plane are orange. The origin marker is always drawn,
+    // also when a fractional origin is not a lattice point.
+    Miller.latticeNodes(millerLattice, [cellSize.x, cellSize.y, cellSize.z]).forEach(p => {
+      const q = p.map((x,i) => x-millerOrigin[i]);
+      if (q.every(x => Math.abs(x) < 1e-6)) return;
+      const inPlane = plane && Math.abs(q[0]*millerH + q[1]*millerK + q[2]*millerL - plane.n) < 1e-6;
+      addNode(at(q), inPlane ? 0.2 : 0.14, inPlane ? 0xffa726 : 0x4fc3f7, inPlane ? 0.3 : 0.08);
+    });
+    addNode(new THREE.Vector3(), 0.26, 0x00d4ff, 0.5);
+
+    const edges = [];
+    for (let axis=0; axis<3; axis++) {
+      const [u,v] = [0,1,2].filter(i => i !== axis);
+      for (let i=min[u]; i<=max[u]+1e-6; i++) for (let j=min[v]; j<=max[v]+1e-6; j++) {
+        const p = [0,0,0]; p[u] = i; p[v] = j;
+        const q = [...p]; p[axis] = min[axis]; q[axis] = max[axis];
+        edges.push(at(p), at(q));
+      }
+    }
+    sg.add(tag(new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints(edges),
+      new THREE.LineBasicMaterial({ color:EDGE_COLOR, opacity:0.75, transparent:true })
+    )));
+
+    // a, b, c arrows: always one cell long (plus the tip), whatever the number of cells.
+    const corner = at(min);
+    const labels = {};
+    ;[['X',0xff3333],['Y',0x33dd33],['Z',0x3399ff]].forEach(([name,col], i) => {
+      const vec = new THREE.Vector3(...L[i]), dir = vec.clone().normalize(), len = vec.length()+0.3*CS;
+      sg.add(tag(new THREE.ArrowHelper(dir, corner, len, col, 0.3, 0.12)));
+      labels[name] = corner.clone().add(dir.clone().multiplyScalar(len+0.18*CS));
+    });
+    axisLabelPts.current = labels;
   }
 
-  function drawDirection(u, v, w, N, origin) {
-    const sg = sceneGroupRef.current;
-    if (u===0&&v===0&&w===0) return;
-    const unit=CS;
-    // The selected origin corner is always rendered at world (0,0,0) — see
-    // nodePos() in buildMillerScene, which shifts the whole grid so that node
-    // `origin` lands at the world origin. The direction arrow must start there
-    // too, not at nodePos(0,0,0) (which is the *absolute* (0,0,0) lattice
-    // corner and drifts away from the highlighted origin marker whenever a
-    // non-default origin corner is selected).
-    const start=new THREE.Vector3(0,0,0);
-    const end=new THREE.Vector3(u*unit,v*unit,w*unit);
-    const dir=end.clone().sub(start).normalize();
-    const len=end.clone().sub(start).length();
-    sg.add(tag(new THREE.ArrowHelper(dir,start,len,0xffdd00,0.35,0.14)));
-
-    const dStar=(1/Math.sqrt(u*u+v*v+w*w)).toFixed(3);
-    const match=DIR_PRESETS.find(p=>p.uvw[0]===u&&p.uvw[1]===v&&p.uvw[2]===w);
-    setMillerInfo({ type:'dir', title:`[${fmt(u)} ${fmt(v)} ${fmt(w)}]`,
-      family:`<${Math.abs(u)} ${Math.abs(v)} ${Math.abs(w)}>`,
-      dStar, note: match ? match.note : '' });
+  function drawDirection() {
+    if (isZero(millerDir)) return;
+    const end = new THREE.Vector3(...toCartesian(millerDir, Miller.latticeOf(millerLattice)));
+    const len = end.length();
+    sceneGroupRef.current.add(tag(new THREE.ArrowHelper(end.normalize(), new THREE.Vector3(), len, 0xffdd00, 0.45, 0.2)));
   }
 
-  function drawPlane(h, k, l, cSize, origin) {
+  function drawPlanes(planes) {
     const sg = sceneGroupRef.current;
-    if (h===0&&k===0&&l===0) return;
-    const unit=CS;
-    const { x: Nx, y: Ny, z: Nz } = cSize;
-    const maxN = Math.max(Nx, Ny, Nz);
-    const norm=new THREE.Vector3(h,k,l).normalize();
-    const mag=Math.sqrt(h*h+k*k+l*l);
-    const d_world=unit/mag;
-    const d_frac=(1/mag).toFixed(4);
-    const ox=origin[0],oy=origin[1],oz=origin[2];
+    const L = Miller.latticeOf(millerLattice);
+    const COLORS = [0x3d6bff,0x33aa33,0xff4433,0xcc44ff,0x00b8b8,0xff9900];
+    planes.forEach(({ n, points }) => {
+      const col = millerFamily ? COLORS[((n%6)+6)%6] : COLORS[0];
+      const corners = points.map(p => new THREE.Vector3(...toCartesian(p, L)));
+      const geo = new THREE.BufferGeometry().setFromPoints(corners);
+      geo.setIndex(corners.slice(2).flatMap((_, i) => [0, i+1, i+2]));
+      sg.add(tag(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        color:col, transparent:true, opacity:millerFamily ? 0.35 : 0.5, side:THREE.DoubleSide, depthWrite:false,
+      }))));
+      sg.add(tag(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(corners), new THREE.LineBasicMaterial({ color:col }))));
 
-    const corners=[];
-    for (let cx=0;cx<=Nx;cx+=Math.max(Nx,1)) for (let cy=0;cy<=Ny;cy+=Math.max(Ny,1)) for (let cz=0;cz<=Nz;cz+=Math.max(Nz,1))
-      corners.push(new THREE.Vector3((cx-ox)*unit,(cy-oy)*unit,(cz-oz)*unit));
-    const projections=corners.map(c=>c.dot(norm));
-    const pMin=Math.min(...projections), pMax=Math.max(...projections);
-    const nMin=Math.floor(pMin/d_world)-1, nMax=Math.ceil(pMax/d_world)+1;
-    const colors=[0x3355ff,0x33aa33,0xff4433,0xcc44ff,0x00cccc,0xff9900];
-    // Sized off the largest axis so the drawn plane quads fully cover the
-    // box even when the other two axes have fewer repeats.
-    const planeSize=maxN*unit*2.0;
-    const planeGeo=new THREE.PlaneGeometry(planeSize,planeSize);
+      // Where this plane cuts the axes that start at the origin: n/h, n/k, n/l.
+      if (millerFamily || n === 0) return;
+      millerPlane.forEach((h, i) => {
+        if (h === 0) return;
+        const cutPoint = [0,0,0]; cutPoint[i] = n/h;
+        const oct = tag(new THREE.Mesh(new THREE.OctahedronGeometry(0.24,0), new THREE.MeshPhongMaterial({ color:0xffffff, emissive:0x888800, shininess:120 })));
+        oct.position.set(...toCartesian(cutPoint, L));
+        sg.add(oct);
+      });
+    });
+    const normal = new THREE.Vector3(...Miller.planeNormal(millerPlane, L)).normalize();
+    sg.add(tag(new THREE.ArrowHelper(normal, new THREE.Vector3(), CS*0.95, 0xffdd00, 0.4, 0.17)));
+  }
 
-    let planeCount=0;
-    for (let n=nMin;n<=nMax;n++) {
-      const dist=n*d_world;
-      if (dist<pMin-d_world*0.5||dist>pMax+d_world*0.5) continue;
-      const col=colors[((n%colors.length)+colors.length)%colors.length];
-      const opacity=Math.max(0.12,0.45-planeCount*0.06);
-      const mat=new THREE.MeshBasicMaterial({color:col,transparent:true,opacity,side:THREE.DoubleSide});
-      const plane=tag(new THREE.Mesh(planeGeo,mat));
-      plane.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),norm);
-      plane.position.copy(norm).multiplyScalar(dist);
-      sg.add(plane);
-      const outline=tag(new THREE.LineSegments(new THREE.EdgesGeometry(planeGeo),
-        new THREE.LineBasicMaterial({color:col,opacity:0.8,transparent:true})));
-      outline.quaternion.copy(plane.quaternion);
-      outline.position.copy(plane.position);
-      sg.add(outline);
-      planeCount++;
+  // Text under the index fields: what is drawn and why. `idx` in a note replaces
+  // the {idx} token, so that negative indices get a real overbar.
+  function buildMillerInfo() {
+    const isPlane = millerSub === 'plane';
+    const idx = isPlane ? millerPlane : millerDir;
+    if (isZero(idx)) return { notes: [{ text: t('mnNoIndices') }] };
+
+    const L = Miller.latticeOf(millerLattice);
+    const cubic = Miller.isCubicLattice(millerLattice);
+    const AXES = ['a','b','c'];
+    const latticeName = { sc: lang === 'fr' ? 'CS' : 'SC', bcc: lang === 'fr' ? 'CC' : 'BCC', fcc: lang === 'fr' ? 'CFC' : 'FCC' }[millerLattice];
+    const factor = Miller.commonFactor(idx), reduced = idx.map(n => n/factor + 0);
+    const type = reduced.map(Math.abs).sort().join('');
+    const squared = cubic ? idx.reduce((sum,n) => sum+n*n, 0) : NaN;
+    const rows = [], notes = [];
+
+    if (cubic) rows.push([t('rowFamily'), { open: isPlane ? '{' : '⟨', close: isPlane ? '}' : '⟩', idx: idx.map(Math.abs), after: ` · ${t(isPlane ? 'familyPlanes' : 'familyDirections', { n: Miller.cubicFamilySize(idx) })}` }]);
+
+    if (isPlane) {
+      const cuts = idx.map((h,i) => (h === 0 ? '∞' : `${h < 0 ? '−' : ''}${AXES[i]}${Math.abs(h) === 1 ? '' : `/${Math.abs(h)}`}`));
+      const shown = Miller.firstPlane(idx, millerBox.min, millerBox.max);
+      rows.push([t('rowIntercepts'), cuts.join(', ')]);
+      rows.push([t('rowSpacing'), lengthText(squared, Miller.planeSpacing(idx, L), true)]);
+      if (millerLattice === 'hex_p') rows.push([t('rowFourIndices'), { open:'(', close:')', idx:[idx[0], idx[1], -(idx[0]+idx[1])+0, idx[2]] }]);
+
+      const zeros = AXES.filter((_,i) => idx[i] === 0);
+      if (zeros.length === 1) notes.push({ text: t('mnZeroOne', { x: zeros[0] }) });
+      if (zeros.length === 2) notes.push({ text: t('mnZeroTwo', { x: zeros[0], y: zeros[1] }) });
+      if (factor === 1 && type === { sc:'001', bcc:'011', fcc:'111' }[millerLattice]) notes.push({ text: t('mnDensePlane', { l: latticeName }) });
+      if (Miller.hasHalfwayPlanes(millerLattice, idx)) notes.push({ text: t('mnHalfway') });
+      if (factor > 1) notes.push({ text: t('mnFactorPlane', { n: factor }), idx: reduced });
+      if (!millerFamily && shown && shown.n !== 1) notes.push({ text: t('mnOrigin'), idx: Miller.originForNegative(idx) });
+      notes.push({ text: t(cubic ? 'mnNormalCubic' : 'mnNormalOther'), idx });
+    } else {
+      rows.push([t('rowLength'), lengthText(squared, Miller.directionLength(idx, L), false)]);
+      if (type === { sc:'001', bcc:'111', fcc:'011' }[millerLattice]) notes.push({ text: t('mnTouching', { l: latticeName }) });
+      if (factor > 1) notes.push({ text: t('mnFactorDir'), idx: reduced });
     }
-
-    sg.add(tag(new THREE.ArrowHelper(norm,new THREE.Vector3(0,0,0),maxN*unit*0.65,0xffdd00,0.35,0.14)));
-
-    const iMat=new THREE.MeshPhongMaterial({color:0xffffff,emissive:0x888800,shininess:120});
-    function makeIntercept(x,y,z) {
-      const oct=tag(new THREE.Mesh(new THREE.OctahedronGeometry(0.22,0),iMat.clone()));
-      oct.position.set(x,y,z); sg.add(oct);
-    }
-    if (h!==0) makeIntercept(unit/h,0,0);
-    if (k!==0) makeIntercept(0,unit/k,0);
-    if (l!==0) makeIntercept(0,0,unit/l);
-
-    const interceptStr=[
-      h!==0?`a/${h}`:'∞',k!==0?`b/${k}`:'∞',l!==0?`c/${l}`:'∞'
-    ].join(', ');
-    const match=PLANE_PRESETS.find(p=>p.hkl[0]===h&&p.hkl[1]===k&&p.hkl[2]===l);
-    setMillerInfo({ type:'plane', title:`(${fmt(h)} ${fmt(k)} ${fmt(l)})`,
-      family:`{${Math.abs(h)} ${Math.abs(k)} ${Math.abs(l)}}`,
-      dFrac:d_frac, intercepts:interceptStr, planeCount, note: match ? match.note : '' });
+    if (idx.some(n => n < 0)) notes.push({ text: t('mnNegative') });
+    if (!cubic) notes.push({ text: t('mnDrawnCell', { ratio: axisRatioText(STRUCTS[millerLattice]) }) });
+    return { title: { open: isPlane ? '(' : '[', close: isPlane ? ')' : ']', idx }, rows, notes };
   }
 
   // ── updateMiller (reactive) ────────────────────────────────────────────────
   useEffect(() => {
     if (currentTab !== 'miller') return;
-    if (sceneGroupRef.current) sceneGroupRef.current.visible = true;
+    const sg = sceneGroupRef.current;
+    if (sg) sg.visible = true;
     if (symmetryGuideGroupRef.current) symmetryGuideGroupRef.current.visible = false;
-    clearGroup(sceneGroupRef.current);
-    buildMillerScene(cellSize, millerOrigin);
-    const unit=CS;
-    orbitTargetRef.current.set(
-      (cellSize.x/2-millerOrigin[0])*unit,
-      (cellSize.y/2-millerOrigin[1])*unit,
-      (cellSize.z/2-millerOrigin[2])*unit
-    );
-    applyOrbit();
-    if (millerSub==='dir') drawDirection(millerU, millerV, millerW, cellSize, millerOrigin);
-    else drawPlane(millerH, millerK, millerL, cellSize, millerOrigin);
-    // Force camera projection update
-    const cam = cameraRef.current;
-    if (cam) {
-      cam.updateProjectionMatrix();
+    clearGroup(sg);
+
+    const showPlanes = millerSub === 'plane' && !isZero(millerPlane);
+    const first = showPlanes && !millerFamily ? Miller.firstPlane(millerPlane, millerBox.min, millerBox.max) : null;
+    buildMillerScene(first);
+    if (millerSub === 'dir') drawDirection();
+    else if (showPlanes) drawPlanes(millerFamily ? Miller.planesInBox(millerPlane, millerBox.min, millerBox.max) : [first].filter(Boolean));
+
+    // Same orientation as in the Structures tab: c points up.
+    const L = Miller.latticeOf(millerLattice);
+    alignGroupToY(new THREE.Vector3(...L[2]));
+    const centre = millerBox.min.map((x,i) => (x+millerBox.max[i])/2);
+    orbitTargetRef.current.set(...toCartesian(centre, L)).applyQuaternion(sg.quaternion);
+    const viewKey = ['miller', millerLattice, cellSize.x, cellSize.y, cellSize.z, tabSwitchKey].join();
+    if (viewKey !== lastViewRef.current) {
+      lastViewRef.current = viewKey;
+      resetCam();
+      return;
     }
+    applyOrbit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTab, tabSwitchKey, millerSub, cellSize, millerOrigin, millerU, millerV, millerW, millerH, millerK, millerL]);
+  }, [currentTab, tabSwitchKey, millerSub, cellSize, millerOrigin, millerLattice, millerFamily, millerU, millerV, millerW, millerH, millerK, millerL]);
 
   useEffect(() => {
     if (currentTab !== 'symmetry') return;
-    console.log('🔁 symmetry tab effect', { selectedOperation, symmetryPoint, structKey });
     clearGroup(symmetryGuideGroupRef.current);
     orbitTargetRef.current.set(0,0,0);
     if (sceneGroupRef.current) sceneGroupRef.current.visible = false;
     if (symmetryGuideGroupRef.current) symmetryGuideGroupRef.current.visible = true;
     // Symmetry guide group (cylinder + markers)
-    buildSymmetryGuide(symmetryGuideGroupRef.current, selectedOperation, symmetryPoint, structKey, selectedAxis);
+    buildSymmetryGuide(symmetryGuideGroupRef.current, selectedOperation, symmetryPoint, selectedAxis);
     // Show atoms for the currently selected operation. Only in Direct mode:
     // Step-by-Step has its own dedicated renderer (updateSymmetryScene,
     // below) that tracks the live point and saved positions individually,
@@ -1732,7 +1568,7 @@ export default function AppShell() {
       const operation = getEffectiveOperation(selectedOperation, selectedAxis);
       const base = currentBasePoint || symmetryPoint;
       if (operation) {
-        const orbitPoints = generateOrbitPoints(base, operation, selectedOperation);
+        const orbitPoints = generateOrbitPoints(base, operation);
         drawSymmetryOrbit(orbitPoints);
       }
     }
@@ -1756,7 +1592,7 @@ export default function AppShell() {
       cam.updateProjectionMatrix();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTab, tabSwitchKey, structKey, selectedOperation, selectedAxis, symmetryPoint, stepMode]);
+  }, [currentTab, tabSwitchKey, selectedOperation, selectedAxis, symmetryPoint, stepMode]);
 
   // ── Update 3D scene with saved/preview atoms for Application Mode ─────────
   useEffect(() => {
@@ -1796,50 +1632,20 @@ export default function AppShell() {
       setCurrentBasePoint([...DEFAULT_SYMMETRY_POINT]);
     }
     
-    // Reset controls to defaults when switching tabs - BEFORE changing tab
-    if (tab === 'struct') {
-      setCellSizeState({ x: 1, y: 1, z: 1 });
-      setCellSizeMode('preset');
-      setShowBonds(true);
-      setRenderMode('bs');
-      orbitTargetRef.current.set(0,0,0);
-      setDefaultOrbit(1.05, 0.55, 14);
-      applyOrbit();
-      if (sceneGroupRef.current) sceneGroupRef.current.visible = true;
-      if (symmetryGuideGroupRef.current) symmetryGuideGroupRef.current.visible = false;
-    } else if (tab === 'miller') {
-      setMillerSub('dir');
-      setMillerCells(1);
-      setMillerOrigin([0,0,0]);
-      setMillerU(1);
-      setMillerV(0);
-      setMillerW(0);
-      setMillerH(1);
-      setMillerK(0);
-      setMillerL(0);
-      setDefaultOrbit(1.0, 0.7, 16);
-      applyOrbit();
-      if (sceneGroupRef.current) sceneGroupRef.current.visible = true;
-      if (symmetryGuideGroupRef.current) symmetryGuideGroupRef.current.visible = false;
-    } else if (tab === 'gallery') {
-      setGalleryCellSize(1);
-      if (sceneGroupRef.current) sceneGroupRef.current.visible = false;
-      if (symmetryGuideGroupRef.current) symmetryGuideGroupRef.current.visible = false;
-    } else if (tab === 'symmetry') {
-      setSymmetryPoint([...DEFAULT_SYMMETRY_POINT]);
-      setCurrentBasePoint([...DEFAULT_SYMMETRY_POINT]);
-      setSavedAtoms([]);
-      setPreviewAtom(null);
+    // The other tabs keep their settings (structure, cells, indices): only the
+    // symmetry construction starts again. The 3D groups are shown or hidden here
+    // and the effect of the new tab builds its scene.
+    if (tab === 'symmetry') {
+      handleSymmetryReset();
       setSelectedOperation('1');
-      setOperationsLog([]);
+      setSelectedAxis('c');
+      setAxisAutoSynced(true);
       setStepMode(false);
-      setCurrentStep(1);
-      setShowConfirmBar(false);
-      setMotionIndicators([]);
-      if (sceneGroupRef.current) sceneGroupRef.current.visible = false;
-      if (symmetryGuideGroupRef.current) symmetryGuideGroupRef.current.visible = true;
+      setStepFreshEntry(false);
     }
-    
+    if (sceneGroupRef.current) sceneGroupRef.current.visible = tab === 'struct' || tab === 'miller';
+    if (symmetryGuideGroupRef.current) symmetryGuideGroupRef.current.visible = tab === 'symmetry';
+
     // Change tab and increment switch key to force effect re-run
     setCurrentTab(tab);
     setTabSwitchKey(k => k + 1);
@@ -1869,17 +1675,14 @@ export default function AppShell() {
     });
   }
 
+  // Back to the first point. In Step-by-Step the mode stays open.
   function handleSymmetryReset() {
     symmetryAnimTokenRef.current++; // cancel any in-flight rotation/inversion animation
     setSymmetryPoint([...DEFAULT_SYMMETRY_POINT]);
     setCurrentBasePoint([...DEFAULT_SYMMETRY_POINT]);
     setSavedAtoms([]);
     setPreviewAtom(null);
-    setSelectedOperation('1');
     setOperationsLog([]);
-    setStepMode(false);
-    setCurrentStep(1);
-    setShowConfirmBar(false);
     setMotionIndicators([]);
   }
 
@@ -1893,15 +1696,11 @@ export default function AppShell() {
     const lastEntry = operationsLog[operationsLog.length - 1];
     setOperationsLog(prev => prev.slice(0, -1));
     setPreviewAtom(null);
-    setShowConfirmBar(false);
 
     if (lastEntry.type === 'save') {
-      // Save Position doesn't move the point or add a motion arc — it just
-      // turns the current position green. Undoing it only needs to pop the
-      // saved (green) atom(s) it added back off, leaving currentBasePoint
-      // and motionIndicators untouched.
-      const count = lastEntry.count || 1;
-      setSavedAtoms(prev => prev.slice(0, Math.max(0, prev.length - count)));
+      // Save Position doesn't move the point: undoing it only removes the
+      // saved (green) atom, currentBasePoint and motionIndicators stay.
+      setSavedAtoms(prev => prev.slice(0, -1));
     } else {
       // Rotation/inversion: the last motion indicator's `from` is the exact
       // pre-operation point — restore currentBasePoint to it and drop the
@@ -1931,8 +1730,6 @@ export default function AppShell() {
     setSavedAtoms([]);
     setPreviewAtom(null);
     setOperationsLog([]);
-    setCurrentStep(1);
-    setShowConfirmBar(false);
     setMotionIndicators([]); // clear any leftover rotation/inversion arc from a previous operation
     setStepFreshEntry(false);
     setStepMode(false); // picking a Select Operation button always drops back to the default (non step-by-step) view
@@ -1960,8 +1757,6 @@ export default function AppShell() {
     setSavedAtoms([]);
     setPreviewAtom(null);
     setOperationsLog([]);
-    setCurrentStep(1);
-    setShowConfirmBar(false);
     setMotionIndicators([]);
     setStepFreshEntry(next); // suppress the "1" highlight only when entering, not when leaving
     updateSymmetryScene('1', symmetryPoint);
@@ -1981,8 +1776,6 @@ export default function AppShell() {
     setSavedAtoms([]);
     setPreviewAtom(null);
     setOperationsLog([]);
-    setCurrentStep(1);
-    setShowConfirmBar(false);
     setMotionIndicators([]); // clear any leftover rotation/inversion arc from the previous axis
   }
 
@@ -1991,21 +1784,18 @@ export default function AppShell() {
       // Validate angle input
       if (typeof angleDeg !== 'number' || isNaN(angleDeg)) {
         console.error('applyRotation: invalid angle', angleDeg);
-        alert('Error: Invalid rotation angle. Please select a valid angle.');
         return;
       }
 
       // Validate input
       if (!currentBasePoint || currentBasePoint.length < 3) {
         console.error('applyRotation: invalid currentBasePoint', currentBasePoint);
-        alert('Error: No base point selected. Please select a point first.');
         return;
       }
 
       const [x, y, z] = currentBasePoint;
       if (isNaN(x) || isNaN(y) || isNaN(z)) {
         console.error('applyRotation: NaN in currentBasePoint', { x, y, z });
-        alert('Error: Invalid base point coordinates.');
         return;
       }
 
@@ -2037,7 +1827,6 @@ export default function AppShell() {
       // Validate computed coordinates
       if (isNaN(newX) || isNaN(newY) || isNaN(newZ)) {
         console.error('applyRotation: computed NaN coordinates', { newX, newY, newZ });
-        alert('Error: Rotation calculation resulted in invalid coordinates.');
         return;
       }
 
@@ -2131,7 +1920,6 @@ export default function AppShell() {
 
     } catch (error) {
       console.error('applyRotation: unexpected error', error);
-      alert(`Error during rotation: ${error.message || 'Unknown error occurred'}`);
     }
   }
 
@@ -2140,14 +1928,12 @@ export default function AppShell() {
       // Validate input
       if (!currentBasePoint || currentBasePoint.length < 3) {
         console.error('applyInversion: invalid currentBasePoint', currentBasePoint);
-        alert('Error: No base point selected. Please select a point first.');
         return;
       }
 
       const [x, y, z] = currentBasePoint;
       if (isNaN(x) || isNaN(y) || isNaN(z)) {
         console.error('applyInversion: NaN in currentBasePoint', { x, y, z });
-        alert('Error: Invalid base point coordinates.');
         return;
       }
 
@@ -2227,11 +2013,10 @@ export default function AppShell() {
 
     } catch (error) {
       console.error('applyInversion: unexpected error', error);
-      alert(`Error during inversion: ${error.message || 'Unknown error occurred'}`);
     }
   }
 
-  function savePosition(overridePreview = null) {
+  function savePosition() {
     // Add current position to saved atoms
     const currentPos = currentBasePoint;
     if (!currentPos || currentPos.length < 3) return;
@@ -2253,126 +2038,12 @@ export default function AppShell() {
       isAbovePlane: isAbove,
       stepIndex: savedAtoms.length + 1
     };
-    const atomsToAdd = [newAtom];
-
-    // 6̄ (bar-6): each of its 3 stereographic positions is inherently a
-    // combined above+below pair — the same (x,y) projects to a point above
-    // AND a point below the plane (see the ⊗ combined-symbol fix in
-    // SymmetryControls.jsx for the full geometric reasoning). Saving one
-    // member of the pair should also save the other automatically, rather
-    // than leaving the display with only a lone × or ○ until the user
-    // manually adds the second point themselves.
-    if (selectedOperation === '6̄') {
-      const mirrored = [currentPos[0], currentPos[1], currentPos[2]];
-      mirrored[heightIndex] = -mirrored[heightIndex];
-      const pairAlreadySaved = savedAtoms.some(atom => {
-        return Math.abs(atom.x - mirrored[0]) < 1e-6 &&
-               Math.abs(atom.y - mirrored[1]) < 1e-6 &&
-               Math.abs(atom.z - mirrored[2]) < 1e-6;
-      });
-      if (!pairAlreadySaved) {
-        atomsToAdd.push({
-          x: mirrored[0],
-          y: mirrored[1],
-          z: mirrored[2],
-          isAbovePlane: !isAbove,
-          stepIndex: savedAtoms.length + 2
-        });
-      }
-    }
-
-    setSavedAtoms(prev => [...prev, ...atomsToAdd]);
+    setSavedAtoms(prev => [...prev, newAtom]);
     // Track this as an undoable step too — Undo needs to know a Save
     // Position click happened so it can pop the saved (green) atom(s) back
     // off instead of leaving them stranded when the preceding rotation/
     // inversion gets undone.
-    setOperationsLog(prev => [...prev, { type: 'save', count: atomsToAdd.length }]);
-  }
-
-  function discardPreview() {
-    setPreviewAtom(null);
-    setShowConfirmBar(false);
-  }
-
-  function applySymmetryOperation(operationKey, step = null) {
-    const operation = getEffectiveOperation(operationKey, selectedAxis);
-    if (!operation) return;
-    const opPoint = (currentBasePoint && Array.isArray(currentBasePoint) && currentBasePoint.length === 3)
-      ? currentBasePoint
-      : symmetryPoint;
-    let points = [opPoint];
-    let description = operation.name;
-
-    // Get all orbit points
-    const allOrbitPoints = generateOrbitPoints(opPoint, operation, operationKey);
-    const axis = selectedAxis || 'c';
-    const topBottomOrbit = filterTopBottomOrbit(allOrbitPoints, axis);
-
-    if (stepMode && step) {
-      if (step === 1) {
-        // Step 1: Show the starting point only
-        points = [symmetryPoint];
-        description = `${operation.name} - Step 1/2: Starting point`;
-        setCurrentStep(2);
-      } else if (step === 2) {
-        // Step 2: Apply the full operation
-        points = allOrbitPoints;
-        description = `${operation.name} - Step 2/2: All ${allOrbitPoints.length} positions`;
-        setCurrentStep(1); // Reset for next operation
-      }
-    } else {
-      // Direct application - show only top/bottom positions
-      points = topBottomOrbit;
-      description = `${operation.name} applied → ${topBottomOrbit.length} top/bottom positions`;
-    }
-
-    const newEntry = {
-      operation: operationKey,
-      description,
-      points,
-      timestamp: Date.now()
-    };
-
-    setOperationsLog(prev => [...prev, newEntry]);
-  }
-
-  function generateOrbitPoints(startPoint, operation, operationKey) {
-    const points = [startPoint];
-
-    if (operation.order === 1) {
-      return points; // Identity or inversion
-    }
-
-    let currentPoint = startPoint;
-    for (let i = 1; i < operation.order; i++) {
-      currentPoint = operation.transform(...currentPoint);
-      points.push(currentPoint);
-    }
-
-    // 2̄//Oz (mirror ⊥ Oz) is explicitly exempted from dedup: for a
-    // starting point with z=0, its mirror image (same x,y, negated z)
-    // numerically coincides with the original (±0 differ only in sign),
-    // so the generic filter below would otherwise hide it entirely. The
-    // user wants both positions always shown for this operation — the
-    // second one lands on the opposite cap via the app's own
-    // isNonNegativeSide(-0)=false rule, making the mirror visible even in
-    // this edge case.
-    // 6̄ needs the same exemption: its default starting point sits exactly
-    // on the equatorial plane (z=0), so each of its 3 above/below pairs
-    // also differs only by the sign of zero (0 * -1 === -0 in JS) — without
-    // this, the dedup below silently drops one of every pair, which is
-    // exactly what produced the "2 crosses + 1 circle" bug reported for
-    // this operation.
-    if (operationKey === '2̄//Oz' || operationKey === '6̄') return points;
-
-    // Remove duplicates
-    return points.filter((point, index, arr) => {
-      return !arr.slice(0, index).some(p =>
-        Math.abs(p[0] - point[0]) < 1e-6 &&
-        Math.abs(p[1] - point[1]) < 1e-6 &&
-        Math.abs(p[2] - point[2]) < 1e-6
-      );
-    });
+    setOperationsLog(prev => [...prev, { type: 'save' }]);
   }
 
   function filterTopBottomOrbit(points, axis) {
@@ -2515,11 +2186,16 @@ export default function AppShell() {
       gScene.add(new THREE.AmbientLight(0x3040a0, 0.8));
       const gdl1=new THREE.DirectionalLight(0xffffff,1.0); gdl1.position.set(6,8,6); gScene.add(gdl1);
       const gdl2=new THREE.DirectionalLight(0x00d4ff,0.2); gdl2.position.set(0,0,10); gScene.add(gdl2);
-      buildStructureInScene(key, gScene);
+      // Same orientation as in the Structures tab: c points up.
+      const gGroup = new THREE.Group();
+      buildStructureInScene(key, gGroup);
+      alignGroupToY(new THREE.Vector3(...latticeVectors(s)[2]), gGroup);
+      gScene.add(gGroup);
 
       const gCamera = new THREE.PerspectiveCamera(42, canvasW/canvasH, 0.1, 200);
-      const camR = galleryCellSize===1?11:galleryCellSize===2?20:30;
-      const gOrb = { theta: 0.6+Math.random()*0.5, phi: 1.1, r: camR };
+      // Distance at which the whole block fits in the card, whatever its direction.
+      const extent = Math.max(...gGroup.children.map(o => o.position.length())) + 0.13*CS;
+      const gOrb = { theta: 0.6+(ki%5)*0.1, phi: 1.1, r: extent/Math.sin(THREE.MathUtils.degToRad(21)) };
       galleryItems.current.push({ scene:gScene, camera:gCamera, orb:gOrb, canvas2d });
     });
 
@@ -2527,7 +2203,7 @@ export default function AppShell() {
     function galleryLoop() {
       if (!galleryActive.current) return;
       galleryRAF.current = requestAnimationFrame(galleryLoop);
-      galleryItems.current.forEach(g => { g.orb.theta += 0.003; });
+      if (autoRotRef.current) galleryItems.current.forEach(g => { g.orb.theta += 0.003; });
       const BATCH = 4;
       for (let b=0; b<BATCH; b++) {
         const i = (frameIdx+b) % galleryItems.current.length;
@@ -2577,11 +2253,11 @@ export default function AppShell() {
         const c000=gCorner(0,0,0),c100=gCorner(1,0,0),c010=gCorner(0,1,0),c001=gCorner(0,0,1);
         const c110=gCorner(1,1,0),c101=gCorner(1,0,1),c011=gCorner(0,1,1),c111=gCorner(1,1,1);
         const edges=[[c000,c100],[c000,c010],[c000,c001],[c110,c100],[c110,c010],[c110,c111],[c101,c100],[c101,c001],[c101,c111],[c011,c010],[c011,c001],[c011,c111]];
-        const mat=new THREE.LineBasicMaterial({color:0x2a3580,opacity:0.85,transparent:true});
+        const mat=new THREE.LineBasicMaterial({color:EDGE_COLOR,opacity:0.85,transparent:true});
         edges.forEach(([p1,p2])=>targetScene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p1,p2]),mat)));
       } else {
         const ax=s.ax||1,ay=s.ay||1,az=s.az||1;
-        const wf=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(CS*ax,CS*ay,CS*az)),new THREE.LineBasicMaterial({color:0x2a3580,opacity:0.85,transparent:true}));
+        const wf=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(CS*ax,CS*ay,CS*az)),new THREE.LineBasicMaterial({color:EDGE_COLOR,opacity:0.85,transparent:true}));
         wf.position.set(ox,oy,oz); targetScene.add(wf);
       }
       const meshes=s.atoms.map(a=>{
@@ -2596,62 +2272,184 @@ export default function AppShell() {
     })));
   }
 
-  // ── localStorage ──────────────────────────────────────────────────────────
+  // ── Saved preferences and address of the page ─────────────────────────────
   useEffect(() => {
+    const store = window.localStorage;
+    let link = {};
     try {
-      const raw = localStorage.getItem('crystaledu_prefs');
-      if (!raw) return;
-      const p = JSON.parse(raw);
-      if (p.lang) setLang(p.lang);
+      const theme0 = store.getItem('crystaledu-theme');
+      if (theme0 === 'light' || theme0 === 'dark') setTheme(theme0);
+      else if (window.matchMedia('(prefers-color-scheme: light)').matches) setTheme('light');
+
+      const p = JSON.parse(store.getItem('crystaledu_prefs') || '{}') || {};
+      if (p.lang === 'fr' || p.lang === 'en') setLang(p.lang);
       if (p.struct && STRUCTS[p.struct]) setStructKey(p.struct);
       if (p.cellSize) {
         const clamp = (v) => Math.max(1, Math.min(MAX_CELL_REPS, Math.round(Number(v)) || 1));
-        if (typeof p.cellSize === 'number') {
-          // Back-compat with prefs saved before per-axis counts existed.
-          const n = clamp(p.cellSize);
-          setCellSizeState({ x: n, y: n, z: n });
-        } else if (p.cellSize.x !== undefined && p.cellSize.y !== undefined && p.cellSize.z !== undefined) {
-          setCellSizeState({ x: clamp(p.cellSize.x), y: clamp(p.cellSize.y), z: clamp(p.cellSize.z) });
-        }
+        // A single number: preferences saved before the three axes were separate.
+        const c = typeof p.cellSize === 'number' ? { x: p.cellSize, y: p.cellSize, z: p.cellSize } : p.cellSize;
+        setCellSizeState({ x: clamp(c.x), y: clamp(c.y), z: clamp(c.z) });
       }
       if (p.cellSizeMode === 'custom' || p.cellSizeMode === 'preset') setCellSizeMode(p.cellSizeMode);
       if (p.showBonds === false) setShowBonds(false);
-      if (p.renderMode) setRenderMode(p.renderMode);
+      if (p.renderMode === 'bs' || p.renderMode === 'cpk') setRenderMode(p.renderMode);
+      if (p.hexPrism === true) setHexPrism(true);
       if (p.autoRot === false) setAutoRot(false);
-      if (p.millerSub) setMillerSub(p.millerSub);
-      if (p.millerCells) setMillerCells(p.millerCells);
-      if (p.millerU !== undefined) setMillerU(Number(p.millerU));
-      if (p.millerV !== undefined) setMillerV(Number(p.millerV));
-      if (p.millerW !== undefined) setMillerW(Number(p.millerW));
-      if (p.millerH !== undefined) setMillerH(Number(p.millerH));
-      if (p.millerK !== undefined) setMillerK(Number(p.millerK));
-      if (p.millerL !== undefined) setMillerL(Number(p.millerL));
-    } catch(e) {}
+      else if (p.autoRot === undefined && window.matchMedia('(prefers-reduced-motion: reduce)').matches) setAutoRot(false);
+      if (p.millerSub === 'dir' || p.millerSub === 'plane') setMillerSub(p.millerSub);
+      if (Miller.MILLER_LATTICE_KEYS.includes(p.millerLattice)) setMillerLattice(p.millerLattice);
+      if (p.millerFamily === true) setMillerFamily(true);
+      ;[['millerU',setMillerU],['millerV',setMillerV],['millerW',setMillerW],['millerH',setMillerH],['millerK',setMillerK],['millerL',setMillerL]]
+        .forEach(([k,set]) => { if (p[k] !== undefined) set(Miller.clampIndex(p[k])); });
+
+      // A link to a view has priority over the saved preferences.
+      link = parseView(window.location.search);
+      if (link.lang) setLang(link.lang);
+      if (link.cells || link.struct || link.indices) {
+        const c = link.cells || { x: 1, y: 1, z: 1 };
+        setCellSizeState(c);
+        setCellSizeMode(c.x === c.y && c.y === c.z && c.x <= 3 ? 'preset' : 'custom');
+      }
+      if (link.struct) {
+        setStructKey(link.struct);
+        setHexPrism(link.prism);
+        setRenderMode(link.render || 'bs');
+      }
+      if (link.tab && link.tab !== 'struct') handleSwitchTab(link.tab);
+      if (link.indices) {
+        const [x,y,z] = link.indices;
+        setMillerSub(link.sub);
+        if (link.sub === 'plane') { setMillerH(x); setMillerK(y); setMillerL(z); }
+        else { setMillerU(x); setMillerV(y); setMillerW(z); }
+        setMillerLattice(link.lattice);
+        setMillerFamily(link.family);
+        setMillerOrigin(link.origin);
+        setMillerOriginMode(link.origin.every(o => o === 0 || o === 1) ? 'preset' : 'custom');
+      }
+      if (link.operation) {
+        setSelectedOperation(link.operation);
+        setSelectedAxis(SYMMETRY_OPERATIONS[link.operation].axis || 'c');
+      }
+    } catch (e) {
+      console.warn('CrystalEdu: saved preferences could not be read', e);
+    }
+    setPrefsReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    if (!prefsReady) return;
     try {
       localStorage.setItem('crystaledu_prefs', JSON.stringify({
-        struct:structKey, cellSize, cellSizeMode, showBonds, renderMode, autoRot, lang:lang,
-        millerSub, millerCells, millerU, millerV, millerW, millerH, millerK, millerL,
+        struct:structKey, cellSize, cellSizeMode, showBonds, renderMode, hexPrism, autoRot, lang,
+        millerSub, millerLattice, millerFamily, millerU, millerV, millerW, millerH, millerK, millerL,
       }));
-    } catch(e) {}
-  }, [structKey, cellSize, cellSizeMode, showBonds, renderMode, autoRot, lang, millerSub, millerCells, millerU, millerV, millerW, millerH, millerK, millerL]);
+    } catch (e) { /* private window: nothing is saved */ }
+  }, [prefsReady, structKey, cellSize, cellSizeMode, showBonds, renderMode, hexPrism, autoRot, lang, millerSub, millerLattice, millerFamily, millerU, millerV, millerW, millerH, millerK, millerL]);
+
+  const viewAddress = formatView({
+    tab: currentTab, struct: structKey, prism: hexPrism, render: renderMode, cells: cellSize,
+    sub: millerSub, indices: millerSub === 'plane' ? millerPlane : millerDir, lattice: millerLattice, family: millerFamily, origin: millerOrigin,
+    operation: selectedOperation, lang,
+  });
+  // The address bar follows the view. A plain visit keeps the plain address until
+  // the first change.
+  useEffect(() => {
+    if (!prefsReady) return;
+    if (firstLinkRef.current === null) firstLinkRef.current = viewAddress;
+    if (!window.location.search && viewAddress === firstLinkRef.current) return;
+    window.history.replaceState(null, '', viewAddress);
+  }, [prefsReady, viewAddress]);
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}${viewAddress}`);
+      setLinkState('done');
+    } catch {
+      setLinkState('failed');
+    }
+    setTimeout(() => setLinkState('idle'), 2500);
+  }
 
   // ── Reset camera ──────────────────────────────────────────────────────────
   function resetCam() {
     // Camera pull-back distance is driven by the largest axis's repeat
     // count, so an asymmetric supercell (e.g. 3x1x1) still fits in frame.
     const maxCellN = Math.max(cellSize.x, cellSize.y, cellSize.z);
-    if (currentTab==='miller') setDefaultOrbit(1.0, 0.7, 16 + (maxCellN-1)*8);
+    if (currentTab==='miller') {
+      const longest = Math.max(...Miller.latticeOf(millerLattice).map(v => Math.hypot(...v)))/CS;
+      setDefaultOrbit(1.15, 0.75, 14.5 + 5*(longest-1) + (maxCellN-1)*10);
+    }
     else if (currentTab==='symmetry') setDefaultOrbit(1.05, 0.55, 24 + (maxCellN-1)*2);
-    else setDefaultOrbit(1.1, 0.6, 14 + (maxCellN-1)*12);
+    else if (hexPrism && HEX_PRISM_KEYS.includes(structKey)) setDefaultOrbit(1.05, 0.8, 18);
+    else setDefaultOrbit(1.05, 0.55, 14 + (maxCellN-1)*12);
     applyOrbit();
   }
 
   // ─── RENDER ───────────────────────────────────────────────────────────────
+  // The side panel (computer) and the drawer (phone) show the same controls: one
+  // list of properties for both, so that neither can miss one.
+  const controls = {
+    struct: () => (
+      <StructControls
+        t={t} lang={lang}
+        structKey={structKey} onStructChange={setStructKey}
+        hexPrism={hexPrism} onHexPrism={setHexPrism}
+        cellSize={cellSize} onCellSize={setCellPreset}
+        cellSizeMode={cellSizeMode} onCellSizeModeChange={setCellSizeMode} onCellAxisChange={setCellAxis}
+        showBonds={showBonds} onBonds={setShowBonds}
+        renderMode={renderMode} onRenderMode={setRenderMode}
+        structInfo={buildStructInfo(structKey)}
+      />
+    ),
+    miller: () => (
+      <MillerControls
+        t={t}
+        lattice={millerLattice} onLattice={setMillerLattice}
+        millerSub={millerSub} onSubTab={setMillerSub}
+        cellSize={cellSize} onCells={setCellPreset}
+        cellSizeMode={cellSizeMode} onCellSizeModeChange={setCellSizeMode} onCellAxisChange={setCellAxis}
+        millerOrigin={millerOrigin} onOriginAxisChange={setMillerOriginAxis}
+        onOrigin={(str) => { setMillerOriginMode('preset'); setMillerOrigin(str.split(',').map(Number)); }}
+        originMode={millerOriginMode}
+        onOriginModeChange={(mode) => {
+          setMillerOriginMode(mode);
+          // The list of corners cannot show a fractional origin.
+          if (mode === 'preset' && !millerOrigin.every(o => o === 0 || o === 1)) setMillerOrigin([0,0,0]);
+        }}
+        direction={millerDir}
+        onDirection={([u,v,w]) => { setMillerU(u); setMillerV(v); setMillerW(w); }}
+        plane={millerPlane}
+        onPlane={([h,k,l]) => { setMillerH(h); setMillerK(k); setMillerL(l); }}
+        family={millerFamily} onFamily={setMillerFamily}
+        info={buildMillerInfo()}
+      />
+    ),
+    symmetry: () => (
+      <SymmetryControls
+        t={t}
+        selectedOperation={selectedOperation} onOperationSelect={handleOperationSelect}
+        selectedAxis={selectedAxis} onAxisSelect={handleAxisSelect} axisAutoSynced={axisAutoSynced}
+        onReset={handleSymmetryReset} onUndo={handleSymmetryUndo}
+        operationsLog={operationsLog}
+        stepMode={stepMode} onStepModeToggle={handleStepModeToggle} stepFreshEntry={stepFreshEntry}
+        selectedAngle={selectedAngle} onAngleChange={setSelectedAngle}
+        angleMode={angleMode} onAngleModeChange={setAngleMode}
+        onApplyRotation={applyRotation} onApplyInversion={applyInversion} onSavePosition={savePosition}
+        animationSpeed={animationSpeed} onAnimationSpeedChange={setAnimationSpeed}
+      />
+    ),
+    gallery: () => <GalleryControls t={t} galleryCellSize={galleryCellSize} onCellChange={setGalleryCellSize} />,
+  }[currentTab];
+
+  const copyLinkButton = (
+    <button className="ov-btn" onClick={copyLink}>
+      <span aria-live="polite">{linkState === 'done' ? t('linkCopied') : linkState === 'failed' ? t('linkCopyFailed') : t('btnCopyLink')}</span>
+    </button>
+  );
+
   return (
-    <div style={{display:'flex',flexDirection:'column',height:'100vh',overflow:'hidden',background:'var(--bg)',color:'var(--text)',fontFamily:"'Exo 2', sans-serif"}}>
+    <div style={{display:'flex',flexDirection:'column',height:'100dvh',overflow:'hidden',background:'var(--bg)',color:'var(--text)',fontFamily:'var(--font-body)'}}>
 
       {/* Header */}
       <Header
@@ -2661,6 +2459,7 @@ export default function AppShell() {
         onToggleLang={() => setLang(l => l==='en'?'fr':'en')}
         onToggleAutoRot={() => setAutoRot(v => !v)}
         onToggleTheme={toggleTheme}
+        onHelp={() => setHelpOpen(true)}
         t={t}
       />
 
@@ -2668,7 +2467,7 @@ export default function AppShell() {
       <div style={{display:'flex',flex:1,overflow:'hidden',position:'relative'}}>
 
         {/* Sidebar toggle tab */}
-        <div
+        <button
           id="sidebar-tab"
             onClick={() => {
               setSidebarOpen(o => !o);
@@ -2684,7 +2483,6 @@ export default function AppShell() {
             cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center',
             transition:'left 0.25s ease', color:'var(--dim)', fontSize:'0.7rem',
           }}
-          role="button"
           aria-label={t('ariaToggleSidebar')}
           aria-expanded={sidebarOpen}
         >
@@ -2692,13 +2490,14 @@ export default function AppShell() {
             style={{transition:'transform 0.25s', transform: sidebarOpen?'':'rotate(180deg)'}}>
             <polyline points="7,1 2,7 7,13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
-        </div>
+        </button>
 
         {/* Sidebar */}
         <aside style={{
           width: sidebarOpen ? '272px' : '0',
           minWidth: sidebarOpen ? '272px' : '0',
           opacity: sidebarOpen ? 1 : 0,
+          visibility: sidebarOpen ? 'visible' : 'hidden', // closed: not reachable with Tab
           overflow:'hidden',
           flexShrink:0,
           background:'var(--panel)',
@@ -2709,7 +2508,7 @@ export default function AppShell() {
           pointerEvents: sidebarOpen ? 'auto' : 'none',
         }}>
           {/* Tab nav */}
-          <nav style={{display:'flex',flexDirection:'column',borderBottom:'1px solid var(--border)'}}>
+          <nav style={{display:'flex',flexDirection:'column',borderBottom:'1px solid var(--border)'}} aria-label={t('labelControls')}>
             {[
               { id:'struct', icon:'⬡', labelKey:'tabStruct' },
               { id:'miller', icon:'⊞', labelKey:'tabMiller' },
@@ -2719,116 +2518,16 @@ export default function AppShell() {
               <button
                 key={tab.id}
                 className={`tab-btn${currentTab===tab.id?' active':''}`}
-                role="tab"
-                aria-selected={currentTab===tab.id}
+                aria-current={currentTab===tab.id ? 'page' : undefined}
                 onClick={() => handleSwitchTab(tab.id)}
               >
-                {tab.icon} {t(tab.labelKey)}
+                <span aria-hidden="true">{tab.icon}</span> {t(tab.labelKey)}
               </button>
             ))}
           </nav>
 
-          {/* Panels */}
-          {currentTab === 'struct' && (
-            <StructControls
-              t={t}
-              structKey={structKey}
-              cellSize={cellSize}
-              cellSizeMode={cellSizeMode}
-              showBonds={showBonds}
-              renderMode={renderMode}
-              structInfo={structInfo}
-              onStructChange={setStructKey}
-              onCellSize={setCellPreset}
-              onCellSizeModeChange={setCellSizeMode}
-              onCellAxisChange={setCellAxis}
-              onBonds={setShowBonds}
-              onRenderMode={setRenderMode}
-            />
-          )}
-          {currentTab === 'miller' && (
-            <MillerControls
-              t={t}
-              millerSub={millerSub}
-              millerCells={cellSize}
-              cellSizeMode={cellSizeMode}
-              millerOrigin={millerOrigin}
-              originMode={millerOriginMode}
-              millerU={millerU} millerV={millerV} millerW={millerW}
-              millerH={millerH} millerK={millerK} millerL={millerL}
-              onSubTab={setMillerSub}
-              onCells={setCellPreset}
-              onCellSizeModeChange={setCellSizeMode}
-              onCellAxisChange={setCellAxis}
-              onOrigin={(str) => { setMillerOriginMode('preset'); setMillerOrigin(str.split(',').map(Number)); }}
-              onOriginModeChange={setMillerOriginMode}
-              onOriginAxisChange={setMillerOriginAxis}
-              onUVW={(key, val) => {
-                if (key === 'u') setMillerU(Number(val));
-                else if (key === 'v') setMillerV(Number(val));
-                else if (key === 'w') setMillerW(Number(val));
-                else if (key === 'preset') { setMillerU(val[0]); setMillerV(val[1]); setMillerW(val[2]); }
-              }}
-              onHKL={(key, val) => {
-                if (key === 'h') setMillerH(Number(val));
-                else if (key === 'k') setMillerK(Number(val));
-                else if (key === 'l') setMillerL(Number(val));
-                else if (key === 'preset') { setMillerH(val[0]); setMillerK(val[1]); setMillerL(val[2]); }
-              }}
-              infoDir=""
-              noteDir=""
-              infoPlane=""
-              notePlane=""
-            />
-          )}
-          {currentTab === 'symmetry' && (
-            <SymmetryControls
-              t={t}
-              startPoint={symmetryPoint}
-              onStartPoint={setSymmetryPoint}
-              selectedOperation={selectedOperation}
-              onOperationSelect={handleOperationSelect}
-              selectedAxis={selectedAxis}
-              onAxisSelect={handleAxisSelect}
-              axisAutoSynced={axisAutoSynced}
-              onApplyOperation={applySymmetryOperation}
-              onReset={handleSymmetryReset}
-              onUndo={handleSymmetryUndo}
-              operationsLog={operationsLog}
-              stepMode={stepMode}
-              onStepModeToggle={handleStepModeToggle}
-              stepFreshEntry={stepFreshEntry}
-              currentStep={currentStep}
-              onCurrentStep={setCurrentStep}
-              currentBasePoint={currentBasePoint}
-              onBasePointChange={setCurrentBasePoint}
-              savedAtoms={savedAtoms}
-              onSavedAtomsChange={setSavedAtoms}
-              previewAtom={previewAtom}
-              onPreviewAtomChange={setPreviewAtom}
-              selectedAngle={selectedAngle}
-              onAngleChange={setSelectedAngle}
-              angleMode={angleMode}
-              onAngleModeChange={setAngleMode}
-              onApplyRotation={applyRotation}
-              onApplyInversion={applyInversion}
-              onSavePosition={savePosition}
-              onDiscardPreview={discardPreview}
-              showConfirmBar={showConfirmBar}
-              onShowConfirmBar={setShowConfirmBar}
-              animationSpeed={animationSpeed}
-              onAnimationSpeedChange={setAnimationSpeed}
-              projectionZoom={projectionZoom}
-              onProjectionZoomChange={setProjectionZoom}
-            />
-          )}
-          {currentTab === 'gallery' && (
-            <GalleryControls
-              t={t}
-              galleryCellSize={galleryCellSize}
-              onCellChange={setGalleryCellSize}
-            />
-          )}
+          {/* Panels: never drawn twice, so that a label always finds its own field */}
+          {sidebarOpen && !mobileDrawerOpen && controls()}
         </aside>
 
         {/* Gallery viewport */}
@@ -2871,32 +2570,31 @@ export default function AppShell() {
                 display: 'flex',
                 flexDirection: 'column',
               }}>
-                <div
+                <button
                   style={{
-                    position:'absolute', top:'50%', right:-10,
+                    position:'absolute', top:'50%', right:0,
                     transform:'translateY(-50%)', width:20, height:56,
                     border:'1px solid var(--border)', borderLeft:'none',
                     borderRadius:'0 6px 6px 0', background:'var(--panel)',
                     display:'flex', alignItems:'center', justifyContent:'center',
                     cursor:'pointer', zIndex:90
                   }}
-                  role="button"
-                  aria-label={showSymmetryPanel ? t('ariaHideSymmetryPanel') : t('ariaShowSymmetryPanel')}
-                  onClick={() => setShowSymmetryPanel(v => !v)}
+                  aria-label={t('ariaHideSymmetryPanel')}
+                  title={t('ariaHideSymmetryPanel')}
+                  onClick={() => setShowSymmetryPanel(false)}
                 >
                   <svg width="10" height="14" viewBox="0 0 10 14" fill="none"
-                    style={{transition:'transform 0.2s', transform: showSymmetryPanel ? 'rotate(0deg)' : 'rotate(180deg)', color:'var(--dim)'}}>
+                    style={{color:'var(--dim)'}}>
                     <polyline points="7,1 2,7 7,13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
                   </svg>
-                </div>
+                </button>
                 <div style={{height:'100%', width:'100%', display:'flex', flexDirection:'column'}}>
                   <div style={{padding:12, background:'var(--panel)', borderBottom:'1px solid var(--border)'}}>
-                    <h3 style={{margin:0, fontSize:'14px', color:'var(--text)'}}>{t('labelStereographicProjection')}</h3>
+                    <h2 style={{margin:0, fontSize:'14px', color:'var(--text)'}}>{t('labelStereographicProjection')}</h2>
                   </div>
                   <StereographicProjection
                     t={t}
                     selectedOperation={selectedOperation}
-                    operationsLog={operationsLog}
                     startPoint={symmetryPoint}
                     savedAtoms={savedAtoms}
                     previewAtom={previewAtom}
@@ -2933,7 +2631,7 @@ export default function AppShell() {
               minHeight:0,
             }}>
               <div style={{padding:12, background:'var(--panel)', borderBottom:'1px solid var(--border)'}}>
-                <h3 style={{margin:0, fontSize:'14px', color:'var(--text)'}}>{t('label3DCylinderView')}</h3>
+                <h2 style={{margin:0, fontSize:'14px', color:'var(--text)'}}>{t('label3DCylinderView')}</h2>
               </div>
               <div
                 ref={vpRef}
@@ -2953,12 +2651,13 @@ export default function AppShell() {
                   <button className="ov-btn" onClick={resetCam} aria-label={t('ariaResetCamera')}>
                     ↺ {t('btnResetCam')}
                   </button>
+                  {copyLinkButton}
                 </div>
 
                 {/* Axis labels — Symmetry section uses x/y/z instead of a/b/c */}
-                <div ref={axLblXRef} className="axis-label" id="ax-lbl-x" style={{color:'#ff4444',display:'none'}}>x</div>
-                <div ref={axLblYRef} className="axis-label" id="ax-lbl-y" style={{color:'#33dd33',display:'none'}}>y</div>
-                <div ref={axLblZRef} className="axis-label" id="ax-lbl-z" style={{color:'#3399ff',display:'none'}}>z</div>
+                <div ref={axLblXRef} className="axis-label" id="ax-lbl-x" style={{color:'var(--axis-x)',display:'none'}}>x</div>
+                <div ref={axLblYRef} className="axis-label" id="ax-lbl-y" style={{color:'var(--axis-y)',display:'none'}}>y</div>
+                <div ref={axLblZRef} className="axis-label" id="ax-lbl-z" style={{color:'var(--axis-z)',display:'none'}}>z</div>
               </div>
             </div>
           </main>
@@ -2981,6 +2680,7 @@ export default function AppShell() {
               <button className="ov-btn" onClick={resetCam} aria-label={t('ariaResetCamera')}>
                 ↺ {t('btnResetCam')}
               </button>
+              {copyLinkButton}
               {isCompactMode && !sidebarOpen && (
                 <button
                   className="ov-btn"
@@ -2993,19 +2693,20 @@ export default function AppShell() {
             </div>
 
             {/* Axis labels */}
-            <div ref={axLblXRef} className="axis-label" id="ax-lbl-x" style={{color:'#ff4444',display:'none'}}>a</div>
-            <div ref={axLblYRef} className="axis-label" id="ax-lbl-y" style={{color:'#33dd33',display:'none'}}>b</div>
-            <div ref={axLblZRef} className="axis-label" id="ax-lbl-z" style={{color:'#3399ff',display:'none'}}>c</div>
+            <div ref={axLblXRef} className="axis-label" id="ax-lbl-x" style={{color:'var(--axis-x)',display:'none'}}>a</div>
+            <div ref={axLblYRef} className="axis-label" id="ax-lbl-y" style={{color:'var(--axis-y)',display:'none'}}>b</div>
+            <div ref={axLblZRef} className="axis-label" id="ax-lbl-z" style={{color:'var(--axis-z)',display:'none'}}>c</div>
 
             {/* Hints — styled via the .hint / .keyboard-hint classes in
                 globals.css (which also handle wrapping/shrinking on small
                 screens), not inline styles, so those responsive rules
                 actually apply. */}
             <div className="hint">
-              {t('hint')}
+              <span className="for-mouse">{t('hint')}</span>
+              <span className="for-touch">{t('hintTouch')}</span>
             </div>
             <div className="keyboard-hint">
-              {t('keyboardHint')}
+              {t(currentTab === 'struct' ? 'keyboardHint' : 'keyboardHint3D')}
             </div>
           </main>
         )}
@@ -3026,105 +2727,19 @@ export default function AppShell() {
       <MobileDrawer
         open={mobileDrawerOpen}
         onClose={() => setMobileDrawerOpen(false)}
-        currentTab={currentTab}
         t={t}
       >
-        {currentTab === 'struct' && (
-          <StructControls
-            t={t} structKey={structKey} cellSize={cellSize}
-            cellSizeMode={cellSizeMode}
-            showBonds={showBonds} renderMode={renderMode}
-            structInfo={structInfo}
-            onStructChange={setStructKey} onCellSize={setCellPreset}
-            onCellSizeModeChange={setCellSizeMode}
-            onCellAxisChange={setCellAxis}
-            onBonds={setShowBonds} onRenderMode={setRenderMode}
-          />
-        )}
-        {currentTab === 'miller' && (
-          <MillerControls
-            t={t} millerSub={millerSub} millerCells={cellSize}
-            cellSizeMode={cellSizeMode}
-            millerOrigin={millerOrigin}
-            originMode={millerOriginMode}
-            millerU={millerU} millerV={millerV} millerW={millerW}
-            millerH={millerH} millerK={millerK} millerL={millerL}
-            onSubTab={setMillerSub}
-            onCells={setCellPreset}
-            onCellSizeModeChange={setCellSizeMode}
-            onCellAxisChange={setCellAxis}
-            onOrigin={(str) => { setMillerOriginMode('preset'); setMillerOrigin(str.split(',').map(Number)); }}
-            onOriginModeChange={setMillerOriginMode}
-            onOriginAxisChange={setMillerOriginAxis}
-            onUVW={(key, val) => {
-              if (key === 'u') setMillerU(Number(val));
-              else if (key === 'v') setMillerV(Number(val));
-              else if (key === 'w') setMillerW(Number(val));
-              else if (key === 'preset') { setMillerU(val[0]); setMillerV(val[1]); setMillerW(val[2]); }
-            }}
-            onHKL={(key, val) => {
-              if (key === 'h') setMillerH(Number(val));
-              else if (key === 'k') setMillerK(Number(val));
-              else if (key === 'l') setMillerL(Number(val));
-              else if (key === 'preset') { setMillerH(val[0]); setMillerK(val[1]); setMillerL(val[2]); }
-            }}
-             infoDir=""
-             noteDir=""
-             infoPlane=""
-             notePlane=""
-           />
-         )}
-        {currentTab === 'symmetry' && (
-          <SymmetryControls
-            t={t}
-            startPoint={symmetryPoint}
-            onStartPoint={setSymmetryPoint}
-            selectedOperation={selectedOperation}
-            onOperationSelect={handleOperationSelect}
-            selectedAxis={selectedAxis}
-            onAxisSelect={handleAxisSelect}
-            axisAutoSynced={axisAutoSynced}
-            onApplyOperation={applySymmetryOperation}
-            onReset={handleSymmetryReset}
-            onUndo={handleSymmetryUndo}
-            operationsLog={operationsLog}
-            stepMode={stepMode}
-            onStepModeToggle={handleStepModeToggle}
-            stepFreshEntry={stepFreshEntry}
-            currentStep={currentStep}
-            onCurrentStep={setCurrentStep}
-            currentBasePoint={currentBasePoint}
-            onBasePointChange={setCurrentBasePoint}
-            savedAtoms={savedAtoms}
-            onSavedAtomsChange={setSavedAtoms}
-            previewAtom={previewAtom}
-            onPreviewAtomChange={setPreviewAtom}
-            selectedAngle={selectedAngle}
-            onAngleChange={setSelectedAngle}
-            angleMode={angleMode}
-            onAngleModeChange={setAngleMode}
-            onApplyRotation={applyRotation}
-            onApplyInversion={applyInversion}
-            onSavePosition={savePosition}
-            onDiscardPreview={discardPreview}
-            showConfirmBar={showConfirmBar}
-            onShowConfirmBar={setShowConfirmBar}
-            projectionZoom={projectionZoom}
-            onProjectionZoomChange={setProjectionZoom}
-          />
-        )}
-        {currentTab === 'gallery' && (
-          <GalleryControls t={t} galleryCellSize={galleryCellSize} onCellChange={setGalleryCellSize} />
-        )}
+        {mobileDrawerOpen && controls()}
       </MobileDrawer>
 
       {/* Feedback modal */}
       <FeedbackModal
         open={feedbackOpen}
         onClose={() => setFeedbackOpen(false)}
-        endpoint={FORMSPREE_ENDPOINT}
         t={t}
       />
+
+      <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} t={t} />
     </div>
   );
 }
